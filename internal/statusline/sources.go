@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -224,6 +226,34 @@ func QueryGit(directory string) (GitStatus, bool) {
 		return GitStatus{}, false
 	}
 	return parseGitStatus(string(output)), true
+}
+
+func PonytailIn(configDirectory string) func(projectDirectory string) (level string, isInstalled bool) {
+	return func(projectDirectory string) (string, bool) {
+		listed, err := os.ReadFile(filepath.Join(configDirectory, "plugins", "installed_plugins.json"))
+		if err != nil {
+			return "", false
+		}
+		var installed struct {
+			Plugins map[string]json.RawMessage `json:"plugins"`
+		}
+		if json.Unmarshal(listed, &installed) != nil {
+			return "", false
+		}
+		isInstalled := false
+		for pluginID := range installed.Plugins {
+			isInstalled = isInstalled || strings.HasPrefix(pluginID, "ponytail@")
+		}
+		if !isInstalled {
+			return "", false
+		}
+		levelFile := filepath.Join(configDirectory, ".ponytail-active")
+		if projectDirectory != "" {
+			levelFile = filepath.Join(configDirectory, "ponytail-modes", fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.Clean(projectDirectory)))))
+		}
+		level, _ := os.ReadFile(levelFile)
+		return strings.TrimSpace(string(level)), true
+	}
 }
 
 func ModifiedTime(path string) time.Time {

@@ -1203,6 +1203,23 @@ func TestBuilderExplainsAHiddenSegmentAndShowsASample(t *testing.T) {
 	}
 }
 
+func TestBuilderShowsAPonytailSampleWhileThePluginIsNotInstalled(t *testing.T) {
+	f := newFixture(t, "")
+	writeTranscript(t, f)
+	if err := statusline.SaveConfig(f.configPath, statusline.Config{Lines: [][]statusline.Segment{{{Kind: "ponytail"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	f = f.start(t)
+	press(f.model, "b")
+	text := builderText(f.model)
+	if !strings.Contains(text, "hidden") || !strings.Contains(text, "not installed") {
+		t.Fatalf("a hidden Ponytail segment should say why:\n%s", text)
+	}
+	if !strings.Contains(text, "with example data: [PONYTAIL]") {
+		t.Fatalf("a hidden Ponytail segment should show a sample badge:\n%s", text)
+	}
+}
+
 func TestBuilderEnterOpensAStylePicker(t *testing.T) {
 	f := newFixture(t, "")
 	writeCapturedPayload(t, f)

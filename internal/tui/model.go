@@ -23,6 +23,7 @@ type StatusLineOptions struct {
 	Home              string
 	Now               func() time.Time
 	Git               func(directory string) (statusline.GitStatus, bool)
+	Ponytail          func(projectDirectory string) (level string, isInstalled bool)
 }
 
 type Options struct {
@@ -904,5 +905,6 @@ func DefaultStatusLineOptions(home, configDirectory string) StatusLineOptions {
 		Home:              home,
 		Now:               time.Now,
 		Git:               statusline.QueryGit,
+		Ponytail:          statusline.PonytailIn(configDirectory),
 	}
 }

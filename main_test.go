@@ -17,6 +17,7 @@ func isolateApplicationDirectories(t *testing.T) (configHome, cacheHome string) 
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	t.Setenv("XDG_CACHE_HOME", cacheHome)
 	t.Setenv("COLUMNS", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(t.TempDir(), "claude"))
 	return configHome, cacheHome
 }
 
@@ -60,6 +61,32 @@ func TestStatuslineCommandUsesTheDefaultLayoutWithoutAConfigFile(t *testing.T) {
 	}
 	plain := statusline.StripControlSequences(output.String())
 	if !strings.HasPrefix(plain, "Opus 5.5 │ api") || !strings.Contains(plain, "52%") {
+		t.Fatalf("got %q", plain)
+	}
+}
+
+func TestStatuslineCommandShowsThePonytailLevelOnceThePluginIsInstalled(t *testing.T) {
+	isolateApplicationDirectories(t)
+	renderedDefaultLayout := func() string {
+		var output, errorOutput bytes.Buffer
+		if status := run([]string{"statusline"}, bytes.NewReader(samplePayload(t)), &output, &errorOutput); status != 0 {
+			t.Fatalf("exit %d: %s", status, errorOutput.String())
+		}
+		return statusline.StripControlSequences(output.String())
+	}
+	if plain := renderedDefaultLayout(); strings.Contains(plain, "PONYTAIL") {
+		t.Fatalf("Ponytail is not installed, got %q", plain)
+	}
+	claudeDirectory := os.Getenv("CLAUDE_CONFIG_DIR")
+	for _, folder := range []string{"plugins", "ponytail-modes"} {
+		if err := os.MkdirAll(filepath.Join(claudeDirectory, folder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	levelFileOfThePayloadsProject := filepath.Join(claudeDirectory, "ponytail-modes", "5e46ed710cfa95e556afdc53a9e2ffe2b0301868bfbf3bc95aad2141a0e7088c")
+	os.WriteFile(filepath.Join(claudeDirectory, "plugins", "installed_plugins.json"), []byte(`{"plugins": {"ponytail@ponytail": [{}]}}`), 0o644)
+	os.WriteFile(levelFileOfThePayloadsProject, []byte("lite"), 0o644)
+	if plain := renderedDefaultLayout(); !strings.HasSuffix(plain, " │ [PONYTAIL:LITE]\n") {
 		t.Fatalf("got %q", plain)
 	}
 }

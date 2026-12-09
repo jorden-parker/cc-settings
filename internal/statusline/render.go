@@ -22,6 +22,7 @@ type Environment struct {
 	Now      time.Time
 	Home     string
 	Git      func(directory string) (GitStatus, bool)
+	Ponytail func(projectDirectory string) (level string, isInstalled bool)
 	MaxWidth int
 }
 

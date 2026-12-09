@@ -219,9 +219,13 @@ func exampleGit(string) (statusline.GitStatus, bool) {
 	return statusline.GitStatus{Branch: "main", Staged: 1, Modified: 2}, true
 }
 
+func examplePonytail(string) (string, bool) {
+	return "full", true
+}
+
 func (b *builder) renderedWithExampleData(segment statusline.Segment) string {
 	now := b.options.Now()
-	return statusline.RenderSegment(segment, statusline.ExamplePayload(now), statusline.Environment{Now: now, Home: "/home/you", Git: exampleGit})
+	return statusline.RenderSegment(segment, statusline.ExamplePayload(now), statusline.Environment{Now: now, Home: "/home/you", Git: exampleGit, Ponytail: examplePonytail})
 }
 
 func (b *builder) renderedNow(segment statusline.Segment) string {
@@ -246,6 +250,15 @@ func (b *builder) environment(maxWidth int) statusline.Environment {
 			}
 			b.gitResults[directory] = result
 			return result.status, result.found
+		},
+		Ponytail: func(projectDirectory string) (string, bool) {
+			if b.source == sourceExample {
+				return examplePonytail(projectDirectory)
+			}
+			if b.options.Ponytail == nil {
+				return "", false
+			}
+			return b.options.Ponytail(projectDirectory)
 		},
 	}
 }

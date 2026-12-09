@@ -609,6 +609,32 @@ var kindDefinitions = []kindDefinition{
 		},
 	},
 	{
+		info: KindInfo{Name: "ponytail", Title: "Ponytail level", AutoColor: true,
+			Source: "the level the Ponytail plugin keeps for workspace.project_dir in the Claude Code config folder (not part of Claude Code's data)",
+			Absent: "Hidden when the Ponytail plugin is not installed or its level is off in this project.",
+			Styles: []StyleInfo{{"", "badge, as Ponytail's own status line draws it"}, {"level", "level name"}}},
+		render: func(r *renderer, style string) rendering {
+			if r.environment.Ponytail == nil {
+				return rendering{}
+			}
+			level, isInstalled := r.environment.Ponytail(r.payload.Workspace.ProjectDir)
+			if !isInstalled || level == "" || level == "off" {
+				return rendering{}
+			}
+			color := "green"
+			if level == "ultra" {
+				color = "yellow"
+			}
+			switch {
+			case style == "level":
+				return rendering{text: level, autoColor: color}
+			case level == "full":
+				return rendering{text: "[PONYTAIL]", autoColor: color}
+			}
+			return rendering{text: "[PONYTAIL:" + strings.ToUpper(level) + "]", autoColor: color}
+		},
+	},
+	{
 		info: KindInfo{Name: "clock", Title: "Clock", Source: "local time when the status line ran (not part of Claude Code's data)",
 			Styles: []StyleInfo{{"", "24-hour"}, {"12h", "12-hour"}}},
 		render: func(r *renderer, style string) rendering {

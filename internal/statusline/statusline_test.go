@@ -31,6 +31,7 @@ func plainEnvironment() Environment {
 		Git: func(directory string) (GitStatus, bool) {
 			return GitStatus{Branch: "main", Staged: 2, Modified: 1, Untracked: 3}, true
 		},
+		Ponytail: func(string) (string, bool) { return "ultra", true },
 	}
 }
 
@@ -85,6 +86,8 @@ func TestEverySegmentRendersTheValueFromThePayload(t *testing.T) {
 		{Segment{Kind: "pr", Style: "number"}, "#1234"},
 		{Segment{Kind: "pr"}, "#1234 pending"},
 		{Segment{Kind: "worktree"}, "my-feature"},
+		{Segment{Kind: "ponytail"}, "[PONYTAIL:ULTRA]"},
+		{Segment{Kind: "ponytail", Style: "level"}, "ultra"},
 		{Segment{Kind: "text", Text: "hello"}, "hello"},
 		{Segment{Kind: "model", Prefix: "🤖 "}, "🤖 Opus 5.5"},
 	}
@@ -126,6 +129,83 @@ func TestGitSegmentIsAbsentOutsideARepository(t *testing.T) {
 	environment.Git = func(string) (GitStatus, bool) { return GitStatus{}, false }
 	if got := Render(Config{Lines: [][]Segment{{{Kind: "git"}}}}, payload, environment); got != "" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestPonytailSegmentShowsOnlyWhileThePluginIsInstalledAndOn(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	cases := []struct {
+		level     string
+		installed bool
+		want      string
+	}{
+		{"full", true, "\x1b[32m[PONYTAIL]\x1b[0m"},
+		{"lite", true, "\x1b[32m[PONYTAIL:LITE]\x1b[0m"},
+		{"ultra", true, "\x1b[33m[PONYTAIL:ULTRA]\x1b[0m"},
+		{"off", true, ""},
+		{"", true, ""},
+		{"full", false, ""},
+	}
+	for _, testCase := range cases {
+		environment := plainEnvironment()
+		environment.Ponytail = func(projectDirectory string) (string, bool) {
+			if projectDirectory != "/home/dev/code/widget" {
+				t.Errorf("asked about project %q", projectDirectory)
+			}
+			return testCase.level, testCase.installed
+		}
+		got := Render(Config{Lines: [][]Segment{{{Kind: "ponytail", Color: "auto"}}}}, payload, environment)
+		if got != testCase.want {
+			t.Errorf("level %q installed %v: got %q want %q", testCase.level, testCase.installed, got, testCase.want)
+		}
+	}
+	environment := plainEnvironment()
+	environment.Ponytail = nil
+	if got := Render(Config{Lines: [][]Segment{{{Kind: "ponytail"}}}}, payload, environment); got != "" {
+		t.Errorf("without a way to ask about Ponytail: got %q", got)
+	}
+}
+
+func TestPonytailInReadsTheLevelPonytailKeepsForTheProject(t *testing.T) {
+	const project = "/home/dev/code/widget"
+	const projectLevelFile = "ponytail-modes/5e46ed710cfa95e556afdc53a9e2ffe2b0301868bfbf3bc95aad2141a0e7088c"
+	installed := `{"version": 2, "plugins": {"harness@claude-harness": [{}], "ponytail@ponytail": [{"scope": "user"}]}}`
+	withoutPonytail := `{"version": 2, "plugins": {"harness@claude-harness": [{}], "ponytail-lookalike@other": [{}]}}`
+	cases := []struct {
+		name          string
+		plugins       string
+		projectLevel  string
+		sharedLevel   string
+		askedProject  string
+		wantLevel     string
+		wantInstalled bool
+	}{
+		{"on in this project", installed, "ultra\n", "", project, "ultra", true},
+		{"off in this project while another project left the shared file behind", installed, "", "full", project, "", true},
+		{"a trailing slash names the same project", installed, "lite", "", project + "/", "lite", true},
+		{"no project known falls back to the shared file", installed, "ultra", "full", "", "full", true},
+		{"installed and off everywhere", installed, "", "", project, "", true},
+		{"level files left behind by an uninstalled plugin", withoutPonytail, "full", "full", project, "", false},
+		{"an unreadable plugin list", "not json", "full", "full", project, "", false},
+	}
+	for _, testCase := range cases {
+		configDirectory := t.TempDir()
+		os.MkdirAll(filepath.Join(configDirectory, "plugins"), 0o755)
+		os.MkdirAll(filepath.Join(configDirectory, "ponytail-modes"), 0o755)
+		os.WriteFile(filepath.Join(configDirectory, "plugins", "installed_plugins.json"), []byte(testCase.plugins), 0o644)
+		if testCase.projectLevel != "" {
+			os.WriteFile(filepath.Join(configDirectory, projectLevelFile), []byte(testCase.projectLevel), 0o644)
+		}
+		if testCase.sharedLevel != "" {
+			os.WriteFile(filepath.Join(configDirectory, ".ponytail-active"), []byte(testCase.sharedLevel), 0o644)
+		}
+		level, isInstalled := PonytailIn(configDirectory)(testCase.askedProject)
+		if level != testCase.wantLevel || isInstalled != testCase.wantInstalled {
+			t.Errorf("%s: got %q %v, want %q %v", testCase.name, level, isInstalled, testCase.wantLevel, testCase.wantInstalled)
+		}
+	}
+	if level, isInstalled := PonytailIn(t.TempDir())(project); level != "" || isInstalled {
+		t.Errorf("no plugin list at all: got %q %v", level, isInstalled)
 	}
 }
 

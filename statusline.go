@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/jorden-parker/cc-settings/internal/statusline"
@@ -42,10 +43,15 @@ func runStatusline(arguments []string, input io.Reader, output, errorOutput io.W
 		fmt.Fprintf(errorOutput, "cc-settings statusline: %s is unreadable (%v); using the default layout\n", options.configPath, err)
 	}
 	home, _ := os.UserHomeDir()
+	claudeConfigDirectory := os.Getenv("CLAUDE_CONFIG_DIR")
+	if claudeConfigDirectory == "" {
+		claudeConfigDirectory = filepath.Join(home, ".claude")
+	}
 	rendered := statusline.Render(config, payload, statusline.Environment{
 		Now:      time.Now(),
 		Home:     home,
 		Git:      statusline.QueryGit,
+		Ponytail: statusline.PonytailIn(claudeConfigDirectory),
 		MaxWidth: statusline.MaxWidthFromColumns(os.Getenv("COLUMNS"), options.padding),
 	})
 	fmt.Fprintln(output, rendered)

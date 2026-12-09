@@ -42,6 +42,7 @@ func DefaultConfig() Config {
 			{Kind: "context", Color: "auto"},
 			{Kind: "cost", Color: "gray"},
 			{Kind: "rate5h", Style: "reset", Color: "auto"},
+			{Kind: "ponytail", Color: "auto"},
 		}},
 	}
 }
