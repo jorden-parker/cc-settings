@@ -218,3 +218,17 @@ func TestAddToPathRecognisesAFolderWrittenRelativeToHome(t *testing.T) {
 		}
 	}
 }
+
+func TestAddToPathIsNotFooledByLongerPathsOrComments(t *testing.T) {
+	home := t.TempDir()
+	environment := environmentWithPath(home)
+	environment.Shell = "/bin/zsh"
+	directory := filepath.Join(home, ".local", "bin")
+	for _, existing := range []string{`. "$HOME/.local/bin/env"`, `# export PATH="$HOME/.local/bin:$PATH"`, `export PATH="` + directory + `-old:$PATH"`} {
+		os.WriteFile(filepath.Join(home, ".zshrc"), []byte(existing+"\n"), 0o644)
+		changes, err := AddToPath(environment, directory)
+		if err != nil || len(changes) != 1 {
+			t.Fatalf("%s: changes %+v err %v", existing, changes, err)
+		}
+	}
+}

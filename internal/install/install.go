@@ -162,15 +162,46 @@ func shellQuoted(path string) string {
 	return path
 }
 
-func appendLineOnce(file, line string, presentIfContainsAny ...string) (bool, error) {
+func containsText(text string) func(string) bool {
+	return func(content string) bool { return strings.Contains(content, text) }
+}
+
+func isPathCharacter(character byte) bool {
+	return character == '/' || character == '.' || character == '-' || character == '_' ||
+		('a' <= character && character <= 'z') || ('A' <= character && character <= 'Z') || ('0' <= character && character <= '9')
+}
+
+func namesDirectory(spellings []string) func(string) bool {
+	return func(content string) bool {
+		for _, line := range strings.Split(content, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				continue
+			}
+			for _, spelling := range spellings {
+				for offset := 0; ; {
+					found := strings.Index(line[offset:], spelling)
+					if found < 0 {
+						break
+					}
+					end := offset + found + len(spelling)
+					if end == len(line) || !isPathCharacter(line[end]) {
+						return true
+					}
+					offset = end
+				}
+			}
+		}
+		return false
+	}
+}
+
+func appendLineOnce(file, line string, alreadyPresent func(content string) bool) (bool, error) {
 	existing, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	for _, marker := range presentIfContainsAny {
-		if strings.Contains(string(existing), marker) {
-			return false, nil
-		}
+	if alreadyPresent(string(existing)) {
+		return false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return false, err
@@ -247,9 +278,9 @@ func AddToPath(environment Environment, directory string) ([]ProfileChange, erro
 	if systemDirectories[directory] {
 		return changes, nil
 	}
-	spellings := spellingsOf(environment, directory)
+	alreadyNamed := namesDirectory(spellingsOf(environment, directory))
 	add := func(file, line string) error {
-		changed, err := appendLineOnce(file, line, spellings...)
+		changed, err := appendLineOnce(file, line, alreadyNamed)
 		if err != nil {
 			return err
 		}
