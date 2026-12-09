@@ -12,7 +12,7 @@ import (
 	"github.com/jorden-parker/cc-settings/internal/selfupdate"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 const programName = "cc-settings"
 
