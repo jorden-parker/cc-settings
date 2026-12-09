@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "$schema": { "type": "string" },
+    "alphaEnabled": { "type": "boolean", "description": "Schema text for alpha." },
+    "etaCommand": { "type": "string", "enum": ["one", "two"] },
+    "delta": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["eager", "lazy", "off"] }
+      }
+    },
+    "thetaCount": { "type": "integer", "description": "Count thetas. Only the schema knows this key." },
+    "iotaList": { "type": "array", "items": { "type": "string" }, "description": "List of iotas" },
+    "kappaShape": { "type": "object", "description": "A shape" }
+  }
+}
