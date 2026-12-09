@@ -12,30 +12,30 @@ import (
 	"github.com/jorden-parker/cc-settings/internal/settings"
 )
 
-func denyRulesIn(t *testing.T, m *Model, scope settings.Scope) []string {
+func rulesIn(t *testing.T, m *Model, scope settings.Scope, list string) []string {
 	t.Helper()
-	value, isSet := m.store.Value(scope, []string{"permissions", "deny"})
+	value, isSet := m.store.Value(scope, []string{"permissions", list})
 	if !isSet {
 		return nil
 	}
 	rules, isStringList := stringItems(value)
 	if !isStringList {
-		t.Fatalf("permissions.deny is not a list of strings: %#v", value)
+		t.Fatalf("permissions.%s is not a list of strings: %#v", list, value)
 	}
 	return rules
 }
 
-func assertDenyRules(t *testing.T, m *Model, scope settings.Scope, want ...string) {
+func assertRules(t *testing.T, m *Model, scope settings.Scope, list string, want ...string) {
 	t.Helper()
-	if got := denyRulesIn(t, m, scope); !reflect.DeepEqual(got, want) {
-		t.Fatalf("permissions.deny in %s is %v, want %v", scope.Name(), got, want)
+	if got := rulesIn(t, m, scope, list); !reflect.DeepEqual(got, want) {
+		t.Fatalf("permissions.%s in %s is %v, want %v", list, scope.Name(), got, want)
 	}
 }
 
 func selectedLine(m *Model) string {
 	for _, line := range strings.Split(screen(m), "\n") {
-		if strings.Contains(line, "▸ ") {
-			return line
+		if _, afterMarker, found := strings.Cut(line, "▸ "); found {
+			return afterMarker
 		}
 	}
 	return ""
@@ -43,35 +43,80 @@ func selectedLine(m *Model) string {
 
 func openTool(t *testing.T, m *Model, name string) {
 	t.Helper()
-	selectSection(t, m, toolsTitle)
+	selectSection(t, m, "Tools")
 	selectRow(t, m, name)
 }
 
-func TestToolsSectionListsEveryDocumentedTool(t *testing.T) {
+func setTool(t *testing.T, m *Model, name, permission string) {
+	t.Helper()
+	selectRow(t, m, name)
+	press(m, "enter")
+	choosePickerOption(t, m, permission)
+}
+
+func TestToolsSectionListsItsSettingsThenEveryDocumentedTool(t *testing.T) {
 	f := startFixture(t, `{}`)
-	selectSection(t, f.model, toolsTitle)
-	view := screen(f.model)
-	for _, expected := range []string{"Bash", "EndConversation", "Read", "TaskOutput", "WebFetch", "enabled", "removed"} {
-		if !strings.Contains(view, expected) {
-			t.Errorf("the tools section lacks %q:\n%s", expected, view)
-		}
+	selectSection(t, f.model, "Tools")
+	var labels []string
+	for _, listed := range f.model.rows {
+		labels = append(labels, listed.label)
+	}
+	want := []string{"disableMobileSimulatorTools", "Bash", "EndConversation", "Read", "TaskOutput", "WebFetch"}
+	if !reflect.DeepEqual(labels, want) {
+		t.Fatalf("rows %v, want %v", labels, want)
+	}
+	selectRow(t, f.model, "TaskOutput")
+	if line := selectedLine(f.model); !strings.Contains(line, "·") || !strings.Contains(line, "removed") {
+		t.Fatalf("an unset tool shows the same dot as an unset setting, and a removed tool is tagged: %q", line)
 	}
 	selectRow(t, f.model, "WebFetch")
 	detail := screen(f.model)
-	for _, expected := range []string{"such as a changelog page", "Permission required: Yes", "permissions.deny", "docs/en/tools-reference"} {
+	for _, expected := range []string{"such as a changelog page", "Permission required: Yes", "Not set in any settings file", "deny: ", "permissions.deny", "docs/en/tools-reference"} {
 		if !strings.Contains(detail, expected) {
 			t.Errorf("the detail pane lacks %q:\n%s", expected, detail)
 		}
 	}
 }
 
-func TestDisablingAToolAddsItsBareNameToPermissionsDeny(t *testing.T) {
+func TestACatalogWithoutAToolsTopicStillGetsAToolsSection(t *testing.T) {
+	f := newFixture(t, `{}`)
+	f.refresh = func() (catalog.Catalog, error) {
+		refreshed := testCatalog()
+		refreshed.Topics = []string{"Model and responses", "Permission settings"}
+		return refreshed, nil
+	}
+	f.refreshAtStart = true
+	f = f.start(t)
+	f.model.Update(f.model.refreshAtStartCommand()())
+	openTool(t, f.model, "Bash")
+	sectionsNamedTools := 0
+	for _, listed := range f.model.sections {
+		if listed.title == "Tools" {
+			sectionsNamedTools++
+		}
+	}
+	if sectionsNamedTools != 1 {
+		t.Fatalf("expected one Tools section, found %d", sectionsNamedTools)
+	}
+}
+
+func TestDenyingAToolAddsItsBareNameToPermissionsDeny(t *testing.T) {
 	f := startFixture(t, `{"permissions": {"deny": ["Read(./.env)"]}}`)
 	openTool(t, f.model, "Bash")
 	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "Read(./.env)", "Bash")
-	if line := selectedLine(f.model); !strings.Contains(line, "disabled") || !strings.Contains(line, "●") {
-		t.Fatalf("the row should read disabled and unsaved: %q", line)
+	picker := screen(f.model)
+	for _, expected := range []string{"deny", "ask", "allow", "Unset", "never sees it"} {
+		if !strings.Contains(picker, expected) {
+			t.Fatalf("the picker lacks %q:\n%s", expected, picker)
+		}
+	}
+	choosePickerOption(t, f.model, "deny")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Read(./.env)", "Bash")
+	if line := selectedLine(f.model); !strings.Contains(line, "deny") || !strings.Contains(line, "●") {
+		t.Fatalf("the row should read deny and unsaved: %q", line)
+	}
+	if !strings.Contains(f.model.message, "Set Bash to deny in User settings") {
+		t.Fatalf("message %q", f.model.message)
 	}
 	press(f.model, "ctrl+s")
 	if saved := fileBytes(t, f.userPath); !strings.Contains(saved, `"Bash"`) || !strings.Contains(saved, `"Read(./.env)"`) {
@@ -82,27 +127,51 @@ func TestDisablingAToolAddsItsBareNameToPermissionsDeny(t *testing.T) {
 	}
 }
 
-func TestTogglingAToolBackLeavesNothingToSave(t *testing.T) {
-	f := startFixture(t, `{"permissions": {"deny": ["WebFetch", "Read(./.env)", "Bash"]}}`)
-	openTool(t, f.model, "WebFetch")
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "Read(./.env)", "Bash")
-	if !strings.Contains(selectedLine(f.model), "enabled") {
-		t.Fatalf("row %q", selectedLine(f.model))
+func TestAskAndAllowLiveInTheirOwnListsAndAToolHasOneRule(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"allow": ["Read", "Bash(npm test)"]}}`)
+	openTool(t, f.model, "Read")
+	if line := selectedLine(f.model); !strings.Contains(line, "allow") {
+		t.Fatalf("a bare name in permissions.allow shows as allow: %q", line)
 	}
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "WebFetch", "Read(./.env)", "Bash")
-	if f.model.store.PendingCount() != 0 {
-		t.Fatalf("disabling and enabling again must restore the saved list: %d pending", f.model.store.PendingCount())
+	setTool(t, f.model, "Read", "ask")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Bash(npm test)")
+	assertRules(t, f.model, settings.ScopeUser, "ask", "Read")
+	setTool(t, f.model, "Read", "deny")
+	assertRules(t, f.model, settings.ScopeUser, "ask")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Read")
+	setTool(t, f.model, "Read", "Unset")
+	assertRules(t, f.model, settings.ScopeUser, "deny")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Bash(npm test)")
+	if line := selectedLine(f.model); !strings.Contains(line, "·") {
+		t.Fatalf("row %q", line)
 	}
 }
 
-func TestEnablingTheOnlyDeniedToolRemovesTheEmptyList(t *testing.T) {
+func TestSettingAToolBackLeavesNothingToSave(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"deny": ["WebFetch", "Read(./.env)", "Bash"]}}`)
+	openTool(t, f.model, "WebFetch")
+	press(f.model, "x")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Read(./.env)", "Bash")
+	setTool(t, f.model, "WebFetch", "deny")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "WebFetch", "Read(./.env)", "Bash")
+	if f.model.store.PendingCount() != 0 {
+		t.Fatalf("unsetting and setting again must restore the saved list: %d pending", f.model.store.PendingCount())
+	}
+}
+
+func TestUnsettingTheOnlyRuleRemovesTheEmptyList(t *testing.T) {
 	f := startFixture(t, `{"model": "opus", "permissions": {"deny": ["Bash"]}}`)
 	openTool(t, f.model, "Bash")
 	press(f.model, "x")
 	if _, isSet := f.model.store.Value(settings.ScopeUser, []string{"permissions", "deny"}); isSet {
 		t.Fatal("an empty deny list should be removed, not left behind")
+	}
+	if !strings.Contains(f.model.message, "Unset Bash in User settings") {
+		t.Fatalf("message %q", f.model.message)
+	}
+	press(f.model, "x")
+	if !strings.Contains(f.model.message, "Bash is not set in User settings") {
+		t.Fatalf("message %q", f.model.message)
 	}
 	press(f.model, "ctrl+s")
 	if saved := fileBytes(t, f.userPath); strings.Contains(saved, "permissions") || !strings.Contains(saved, "opus") {
@@ -110,132 +179,130 @@ func TestEnablingTheOnlyDeniedToolRemovesTheEmptyList(t *testing.T) {
 	}
 }
 
-func TestWholeToolRulesCountAsDisabledAndScopedRulesDoNot(t *testing.T) {
+func TestWholeToolRulesCountAndRulesForPartOfAToolDoNot(t *testing.T) {
 	f := startFixture(t, `{"permissions": {"deny": ["Bash(rm *)", "WebFetch(*)", "Read(./.env)"]}}`)
 	openTool(t, f.model, "Bash")
-	if line := selectedLine(f.model); strings.Contains(line, "disabled") {
-		t.Fatalf("a rule scoped to some commands leaves the tool on: %q", line)
+	if line := selectedLine(f.model); strings.Contains(line, "deny") {
+		t.Fatalf("a rule for some commands is not a rule for the tool: %q", line)
 	}
 	selectRow(t, f.model, "WebFetch")
-	if line := selectedLine(f.model); !strings.Contains(line, "disabled") {
+	if line := selectedLine(f.model); !strings.Contains(line, "deny") {
 		t.Fatalf("WebFetch(*) denies the whole tool: %q", line)
 	}
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "Bash(rm *)", "Read(./.env)")
+	press(f.model, "x")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Bash(rm *)", "Read(./.env)")
 }
 
-func TestAToolDeniedInAnotherFileShowsWhere(t *testing.T) {
+func TestAToolSetInAnotherFileShowsWhereAndWhichRuleWins(t *testing.T) {
 	f := startFixture(t, `{"permissions": {"deny": ["WebFetch"]}}`)
 	press(f.model, "2")
 	openTool(t, f.model, "WebFetch")
-	if line := selectedLine(f.model); !strings.Contains(line, "disabled") || !strings.Contains(line, "User") {
-		t.Fatalf("the row should say which file disables the tool: %q", line)
+	if line := selectedLine(f.model); !strings.Contains(line, "deny") || !strings.Contains(line, "← User") {
+		t.Fatalf("the row should show the value another file sets, like any setting: %q", line)
 	}
-	if detail := screen(f.model); !strings.Contains(detail, "Disabled in User") {
+	setTool(t, f.model, "WebFetch", "allow")
+	assertRules(t, f.model, settings.ScopeProject, "allow", "WebFetch")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "WebFetch")
+	if !strings.Contains(f.model.message, "User") || !strings.Contains(f.model.message, "deny") {
+		t.Fatalf("the message should say user settings still deny the tool: %q", f.model.message)
+	}
+	if detail := screen(f.model); !strings.Contains(detail, "User: deny") || !strings.Contains(detail, "Project: allow") || !strings.Contains(detail, "deny wins") {
 		t.Fatalf("detail pane:\n%s", detail)
 	}
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeProject, "WebFetch")
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeProject)
-	if !strings.Contains(f.model.message, "User") {
-		t.Fatalf("enabling here should say the tool stays disabled by user settings: %q", f.model.message)
-	}
-	assertDenyRules(t, f.model, settings.ScopeUser, "WebFetch")
 }
 
-func TestAPatternRuleDisablesEveryToolItMatches(t *testing.T) {
+func TestAPatternRuleCoversEveryToolItMatches(t *testing.T) {
 	f := startFixture(t, `{"permissions": {"deny": ["*"]}}`)
 	openTool(t, f.model, "Bash")
-	if line := selectedLine(f.model); !strings.Contains(line, "disabled") || !strings.Contains(line, "*") {
-		t.Fatalf("the row should name the pattern that disables it: %q", line)
-	}
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "*")
-	if !f.model.messageIsError || !strings.Contains(f.model.message, "*") {
-		t.Fatalf("a tool cannot be enabled while a pattern covers it: %q", f.model.message)
+	if line := selectedLine(f.model); !strings.Contains(line, "deny") || !strings.Contains(line, "← rule *") {
+		t.Fatalf("the row should name the pattern that covers it: %q", line)
 	}
 	selectRow(t, f.model, "*")
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser)
+	press(f.model, "x")
+	assertRules(t, f.model, settings.ScopeUser, "deny")
 	selectRow(t, f.model, "Bash")
-	if strings.Contains(selectedLine(f.model), "disabled") {
-		t.Fatalf("removing the pattern enables the tools it covered: %q", selectedLine(f.model))
+	if strings.Contains(selectedLine(f.model), "deny") {
+		t.Fatalf("removing the pattern frees the tools it covered: %q", selectedLine(f.model))
 	}
 }
 
-func TestToolsOutsideTheReferenceAreListedAndCanBeAdded(t *testing.T) {
+func TestRulesForToolsOutsideTheReferenceAreListedAndCanBeAdded(t *testing.T) {
 	f := startFixture(t, `{"permissions": {"deny": ["mcp__github__create_issue"]}}`)
 	openTool(t, f.model, "mcp__github__create_issue")
-	if line := selectedLine(f.model); !strings.Contains(line, "disabled") {
+	if line := selectedLine(f.model); !strings.Contains(line, "deny") {
 		t.Fatalf("row %q", line)
 	}
-	press(f.model, "a")
-	typeText(f.model, "Bash(rm *)")
-	press(f.model, "enter")
-	if f.model.editor == nil {
-		t.Fatal("a scoped rule is not a tool name; the input should stay open")
+	for _, refused := range []string{"Bash(rm *)=deny", "mcp__slack", "mcp__slack=never", "mcp__*=allow"} {
+		press(f.model, "a")
+		typeText(f.model, refused)
+		press(f.model, "enter")
+		if f.model.editor == nil {
+			t.Fatalf("%q should be refused and the input stay open", refused)
+		}
+		press(f.model, "esc")
 	}
-	press(f.model, "esc", "a")
-	typeText(f.model, "mcp__slack")
+	press(f.model, "a")
+	typeText(f.model, "mcp__slack=ask")
 	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "mcp__github__create_issue", "mcp__slack")
-	selectRow(t, f.model, "mcp__slack")
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "mcp__github__create_issue")
+	assertRules(t, f.model, settings.ScopeUser, "ask", "mcp__slack")
+	if current, _ := f.model.currentRow(); current.label != "mcp__slack" {
+		t.Fatalf("the new rule should be selected, got %q", current.label)
+	}
+	press(f.model, "x")
+	assertRules(t, f.model, settings.ScopeUser, "ask")
 	selectRow(t, f.model, "mcp__github__create_issue")
-	press(f.model, "enter")
+	press(f.model, "x")
 	selectRow(t, f.model, "mcp__github__create_issue")
-	if line := selectedLine(f.model); !strings.Contains(line, "enabled") || !strings.Contains(line, "●") {
-		t.Fatalf("a removed rule stays listed until it is saved, so it can be reverted: %q", line)
+	if line := selectedLine(f.model); !strings.Contains(line, "·") || !strings.Contains(line, "●") {
+		t.Fatalf("an unset rule stays listed until it is saved, so it can be reverted: %q", line)
 	}
 	press(f.model, "u")
-	assertDenyRules(t, f.model, settings.ScopeUser, "mcp__github__create_issue")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "mcp__github__create_issue")
 }
 
 func TestRevertingAToolLeavesOtherToolChangesAlone(t *testing.T) {
 	f := startFixture(t, `{"permissions": {"deny": ["WebFetch"]}}`)
-	openTool(t, f.model, "Bash")
-	press(f.model, "enter")
-	selectRow(t, f.model, "Read")
-	press(f.model, "enter")
+	selectSection(t, f.model, "Tools")
+	setTool(t, f.model, "Bash", "deny")
+	setTool(t, f.model, "Read", "ask")
 	selectRow(t, f.model, "WebFetch")
-	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "Bash", "Read")
+	press(f.model, "x")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Bash")
 	selectRow(t, f.model, "Bash")
 	press(f.model, "u")
-	assertDenyRules(t, f.model, settings.ScopeUser, "Read")
+	assertRules(t, f.model, settings.ScopeUser, "deny")
+	assertRules(t, f.model, settings.ScopeUser, "ask", "Read")
 	selectRow(t, f.model, "WebFetch")
 	press(f.model, "u")
-	assertDenyRules(t, f.model, settings.ScopeUser, "Read", "WebFetch")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "WebFetch")
 	selectRow(t, f.model, "Read")
 	press(f.model, "u")
-	assertDenyRules(t, f.model, settings.ScopeUser, "WebFetch")
+	assertRules(t, f.model, settings.ScopeUser, "ask")
 	if f.model.store.PendingCount() != 0 {
 		t.Fatalf("every change was reverted, yet %d pending", f.model.store.PendingCount())
 	}
 }
 
-func TestManagedToolsCannotBeSwitched(t *testing.T) {
+func TestManagedToolRulesCannotBeEdited(t *testing.T) {
 	f := startFixture(t, `{}`)
 	press(f.model, "4")
 	openTool(t, f.model, "Bash")
 	press(f.model, "enter")
-	if !f.model.messageIsError || f.model.store.PendingCount() != 0 {
+	if !f.model.messageIsError || f.model.editor != nil || f.model.store.PendingCount() != 0 {
 		t.Fatalf("managed settings are read-only: %q", f.model.message)
 	}
 }
 
-func TestADenyListThatIsNotAListIsLeftAlone(t *testing.T) {
-	f := startFixture(t, `{"permissions": {"deny": "Bash"}}`)
-	openTool(t, f.model, "Read")
-	press(f.model, "enter")
-	if !f.model.messageIsError || f.model.store.PendingCount() != 0 {
-		t.Fatalf("a malformed permissions.deny must not be overwritten: %q", f.model.message)
+func TestARuleListThatIsNotAListIsLeftAlone(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"ask": "Bash"}}`)
+	selectSection(t, f.model, "Tools")
+	setTool(t, f.model, "Read", "deny")
+	if !f.model.messageIsError || !strings.Contains(f.model.message, "permissions.ask") || f.model.store.PendingCount() != 0 {
+		t.Fatalf("a malformed list must not be overwritten: %q", f.model.message)
 	}
 }
 
-func TestSearchFindsToolsAndSwitchesThemInPlace(t *testing.T) {
+func TestSearchFindsToolsAndEditsThemInPlace(t *testing.T) {
 	f := startFixture(t, `{}`)
 	press(f.model, "/")
 	typeText(f.model, "changelog")
@@ -244,19 +311,14 @@ func TestSearchFindsToolsAndSwitchesThemInPlace(t *testing.T) {
 		t.Fatalf("searching a word from a tool description should find the tool, got %+v", current)
 	}
 	press(f.model, "enter")
-	assertDenyRules(t, f.model, settings.ScopeUser, "WebFetch")
+	choosePickerOption(t, f.model, "deny")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "WebFetch")
 }
 
-func TestSidebarCountsTheToolsDisabledInTheActiveFile(t *testing.T) {
-	f := startFixture(t, `{"permissions": {"deny": ["Bash", "Read", "Read(./.env)"]}}`)
-	found := false
-	for _, line := range strings.Split(screen(f.model), "\n") {
-		if strings.Contains(line, "Disable tools 2") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("the sidebar should count two disabled tools:\n%s", screen(f.model))
+func TestSidebarCountsTheToolsSetInTheActiveFile(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"deny": ["Bash", "Read(./.env)"], "allow": ["Read", "Bash(npm test)"]}}`)
+	if view := screen(f.model); !strings.Contains(view, "Tools 2") {
+		t.Fatalf("the sidebar should count two tools with a rule:\n%s", view)
 	}
 }
 
@@ -269,12 +331,12 @@ func TestEndConversationSaysItCannotBeRemovedAlone(t *testing.T) {
 }
 
 func TestApplyingAToolToAllConfigsAsksFirst(t *testing.T) {
-	f, namedPath := startFixtureWithNamedFile(t, `{"permissions": {"deny": ["Read(./.env)"]}}`, `{"permissions": {"deny": ["WebFetch"]}}`)
+	f, namedPath := startFixtureWithNamedFile(t, `{"permissions": {"deny": ["Read(./.env)"], "allow": ["WebFetch"]}}`, `{"permissions": {"deny": ["WebFetch"]}}`)
 	named := settings.FileScope(namedPath)
 	openTool(t, f.model, "WebFetch")
 	press(f.model, "A")
 	question := screen(f.model)
-	for _, expected := range []string{"Disable WebFetch", ".claude/settings.json", "loco/claude-code/settings.json", "Press y to apply"} {
+	for _, expected := range []string{"Set WebFetch to deny in all 2 configs?", ".claude/settings.json", "loco/claude-code/settings.json", "Press y to apply"} {
 		if !strings.Contains(question, expected) {
 			t.Fatalf("the question lacks %q:\n%s", expected, question)
 		}
@@ -283,18 +345,14 @@ func TestApplyingAToolToAllConfigsAsksFirst(t *testing.T) {
 		t.Fatal("asking must change nothing")
 	}
 	press(f.model, "y")
-	assertDenyRules(t, f.model, settings.ScopeUser, "Read(./.env)", "WebFetch")
-	assertDenyRules(t, f.model, named, "WebFetch")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Read(./.env)", "WebFetch")
+	assertRules(t, f.model, settings.ScopeUser, "allow")
+	assertRules(t, f.model, named, "deny", "WebFetch")
 	selectRow(t, f.model, "Bash")
 	press(f.model, "A")
-	if !strings.Contains(screen(f.model), "Enable Bash") {
-		t.Fatalf("a tool that is on here is offered as enabled everywhere:\n%s", screen(f.model))
+	if f.model.editor != nil || !strings.Contains(f.model.message, "Bash is not set") {
+		t.Fatalf("an unset tool has no value to apply, as with any setting: %q", f.model.message)
 	}
-	press(f.model, "n")
-	selectRow(t, f.model, "WebFetch")
-	press(f.model, "enter", "A", "y")
-	assertDenyRules(t, f.model, settings.ScopeUser, "Read(./.env)")
-	assertDenyRules(t, f.model, named)
 }
 
 func TestToolsSectionFitsTheTerminal(t *testing.T) {
@@ -303,8 +361,10 @@ func TestToolsSectionFitsTheTerminal(t *testing.T) {
 		f.model.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		openTool(t, f.model, "WebFetch")
 		assertFits(t, f.model, size[0], size[1], "tools")
-		press(f.model, "a")
-		assertFits(t, f.model, size[0], size[1], "adding a tool")
+		press(f.model, "enter")
+		assertFits(t, f.model, size[0], size[1], "tool picker")
+		press(f.model, "esc", "a")
+		assertFits(t, f.model, size[0], size[1], "adding a tool rule")
 	}
 }
 
@@ -396,8 +456,8 @@ func TestHelpExplainsTools(t *testing.T) {
 		}
 	}
 	press(f.model, "esc")
-	selectSection(t, f.model, toolsTitle)
-	if hints := screen(f.model); !strings.Contains(hints, "enter disable or enable") {
-		t.Fatalf("the hint line should explain the Tools keys:\n%s", hints)
+	selectSection(t, f.model, "Tools")
+	if hints := screen(f.model); !strings.Contains(hints, "enter edit") || !strings.Contains(hints, "x unset") {
+		t.Fatalf("tools use the same keys as every other setting:\n%s", hints)
 	}
 }

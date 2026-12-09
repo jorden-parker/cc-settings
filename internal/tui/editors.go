@@ -613,9 +613,8 @@ func (h *helpEditor) view(width, height int) string {
 		{"e", "edit the selected setting as raw JSON"},
 		{"x", "unset the setting in the active scope"},
 		{"u", "revert the unsaved change on the selected setting"},
-		{"A", "apply the selected setting, tool or status line to all configs"},
-		{"enter on a tool", "disable or enable it (its name in permissions.deny)"},
-		{"a on a tool", "disable a tool that is not listed, such as an MCP tool, by name"},
+		{"A", "apply the selected setting, or the status line, to all configs; asks first"},
+		{"a", "add an environment variable, or a rule for a tool that is not listed"},
 		{"/", "search settings, environment variables and tools by name, description or topic"},
 		{"/ in a picker", "narrow its options; in a list editor, its entries"},
 		{"/ in builder", "search the segments you can add, by name or data field"},
@@ -631,6 +630,7 @@ func (h *helpEditor) view(width, height int) string {
 		lines = append(lines, styleAccent.Render(fmt.Sprintf("%-14s", entry[0]))+" "+entry[1])
 	}
 	lines = append(lines, "", styleDim.Render(wrap("Values shown dimmed with a scope name come from another settings file. Precedence, highest first: managed, local, project, user. A file opened with --file shows only its own values, has its own status line, and hides Claude Code's own tabs.", width)))
+	lines = append(lines, styleDim.Render(wrap("In Tools, a tool's value is its rule for the whole tool: allow, ask or deny, kept as the tool's name in permissions.allow, permissions.ask or permissions.deny. Deny removes the tool from Claude's context.", width)))
 	lines = append(lines, styleDim.Render(wrap(h.catalogNote, width)))
 	return strings.Join(lines, "\n")
 }

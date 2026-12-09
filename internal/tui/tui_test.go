@@ -34,6 +34,7 @@ func testCatalog() catalog.Catalog {
 			{Key: "hooks", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindJSON, Summary: "Run commands on events"},
 			{Key: "hooksTimeout", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindNumber, Summary: "Seconds a hook may run"},
 			{Key: "statusLine", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindJSON, Summary: "Show a custom status line"},
+			{Key: "disableMobileSimulatorTools", Topic: "Tools", Scope: "Managed", Kind: catalog.KindBoolean, Summary: "Block Claude's tools in the iOS Simulator pane"},
 			{Key: "claudeMd", Topic: "Enterprise and managed settings", Scope: "Managed", Kind: catalog.KindString, Summary: "Inject instructions"},
 			{Key: "autoConnectIde", Topic: "Global config settings", Scope: "Global config", Kind: catalog.KindBoolean, Summary: "Connect to the IDE"},
 		},

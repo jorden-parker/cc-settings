@@ -38,7 +38,6 @@ type sectionKind int
 
 const (
 	sectionTopic sectionKind = iota
-	sectionTools
 	sectionEnvironment
 	sectionUnrecognized
 	sectionBuilder
@@ -167,8 +166,10 @@ func (m *Model) buildSections() {
 	for _, topic := range m.catalog.Topics {
 		m.sections = append(m.sections, section{title: topic, kind: sectionTopic})
 	}
+	if !slices.Contains(m.catalog.Topics, toolsTitle) {
+		m.sections = append(m.sections, section{title: toolsTitle, kind: sectionTopic})
+	}
 	m.sections = append(m.sections,
-		section{title: toolsTitle, kind: sectionTools},
 		section{title: environmentTitle, kind: sectionEnvironment},
 		section{title: unrecognizedTitle, kind: sectionUnrecognized},
 		section{title: builderTitle, kind: sectionBuilder},
@@ -234,9 +235,10 @@ func (m *Model) rowsForSection(current section) []row {
 		for _, setting := range m.catalog.SettingsInTopic(current.title) {
 			rows = append(rows, settingRow(setting))
 		}
+		if current.title == toolsTitle {
+			rows = append(rows, m.toolRows()...)
+		}
 		return rows
-	case sectionTools:
-		return m.toolRows()
 	case sectionEnvironment:
 		return m.environmentRows()
 	case sectionUnrecognized:
@@ -812,8 +814,8 @@ func (m *Model) handleRowKey(name string) tea.Cmd {
 		case m.filter != "":
 		case m.currentSection().kind == sectionEnvironment:
 			m.addEnvironmentVariable()
-		case m.currentSection().kind == sectionTools:
-			m.addToolByName()
+		case m.currentSection() == section{title: toolsTitle, kind: sectionTopic}:
+			m.addToolRule()
 		}
 	case "A":
 		m.offerSettingForAllConfigs()

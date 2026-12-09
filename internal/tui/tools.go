@@ -12,14 +12,31 @@ import (
 )
 
 const (
-	toolsTitle          = "Disable tools"
-	endConversationNote = "Claude Code keeps EndConversation while any other tool remains, so denying it alone changes nothing."
-	howToolsAreDisabled = "Disabling a tool adds its bare name to permissions.deny, which removes the tool from Claude's context."
+	toolsTitle          = "Tools"
+	endConversationNote = "Claude Code keeps EndConversation while any other tool remains and never asks before it, so deny and ask change nothing for it alone."
+	whereToolRulesLive  = "The value is a rule for the whole tool: its bare name in permissions.allow, permissions.ask or permissions.deny. Rules for part of a tool, such as Bash(rm *), are edited in those lists under Permission settings."
 	unlistedToolSummary = "Not in the tools reference: an MCP tool or server, a pattern such as mcp__*, or a tool from a newer release."
-	denyRulesAreNotList = "permissions.deny in this file is not a list of strings. Fix it in Permission settings with e first."
 )
 
-var denyRulesPath = []string{"permissions", "deny"}
+const (
+	permissionDeny  = "deny"
+	permissionAsk   = "ask"
+	permissionAllow = "allow"
+)
+
+var strongestPermissionFirst = []string{permissionDeny, permissionAsk, permissionAllow}
+
+var permissionMeanings = map[string]string{
+	permissionDeny:  "remove the tool from Claude's context, so Claude never sees it",
+	permissionAsk:   "ask before every use of the tool",
+	permissionAllow: "run every use of the tool without asking",
+}
+
+var listsThatAcceptPatterns = []string{permissionDeny, permissionAsk}
+
+func rulesPath(permission string) []string {
+	return []string{"permissions", permission}
+}
 
 func wholeToolPattern(rule string) (pattern string, coversWholeTool bool) {
 	rule = strings.TrimSpace(rule)
@@ -38,6 +55,10 @@ func ruleNamesTool(rule, tool string) bool {
 	return coversWholeTool && pattern == tool
 }
 
+func rulesNameTool(rules []string, tool string) bool {
+	return slices.ContainsFunc(rules, func(rule string) bool { return ruleNamesTool(rule, tool) })
+}
+
 func patternCoveringTool(rules []string, tool string) string {
 	for _, rule := range rules {
 		pattern, coversWholeTool := wholeToolPattern(rule)
@@ -51,14 +72,6 @@ func patternCoveringTool(rules []string, tool string) string {
 	return ""
 }
 
-func rulesNameTool(rules []string, tool string) bool {
-	return slices.ContainsFunc(rules, func(rule string) bool { return ruleNamesTool(rule, tool) })
-}
-
-func rulesDisableTool(rules []string, tool string) bool {
-	return rulesNameTool(rules, tool) || patternCoveringTool(rules, tool) != ""
-}
-
 func withoutRulesNaming(rules []string, tool string) []string {
 	var kept []string
 	for _, rule := range rules {
@@ -70,8 +83,7 @@ func withoutRulesNaming(rules []string, tool string) []string {
 }
 
 func sameMembers(left, right []string) bool {
-	sortedLeft, sortedRight := slices.Sorted(slices.Values(left)), slices.Sorted(slices.Values(right))
-	return slices.Equal(sortedLeft, sortedRight)
+	return slices.Equal(slices.Sorted(slices.Values(left)), slices.Sorted(slices.Values(right)))
 }
 
 func rulesFrom(value any, isSet bool) (rules []string, isList bool) {
@@ -81,62 +93,102 @@ func rulesFrom(value any, isSet bool) (rules []string, isList bool) {
 	return stringItems(value)
 }
 
-func (m *Model) denyRules(scope settings.Scope) (rules []string, isList bool) {
-	return rulesFrom(m.store.Value(scope, denyRulesPath))
+func (m *Model) toolRules(scope settings.Scope, permission string) (rules []string, isList bool) {
+	return rulesFrom(m.store.Value(scope, rulesPath(permission)))
 }
 
-func (m *Model) savedDenyRules(scope settings.Scope) (rules []string, isList bool) {
-	return rulesFrom(m.store.SavedValue(scope, denyRulesPath))
+func (m *Model) savedToolRules(scope settings.Scope, permission string) (rules []string, isList bool) {
+	return rulesFrom(m.store.SavedValue(scope, rulesPath(permission)))
 }
 
-func (m *Model) writeDenyRules(scope settings.Scope, rules []string) error {
-	saved, savedIsList := m.savedDenyRules(scope)
-	_, savedIsSet := m.store.SavedValue(scope, denyRulesPath)
+func (m *Model) writeToolRules(scope settings.Scope, permission string, rules []string) error {
+	saved, savedIsList := m.savedToolRules(scope, permission)
+	_, savedIsSet := m.store.SavedValue(scope, rulesPath(permission))
 	if savedIsList && sameMembers(rules, saved) {
 		rules = saved
 	}
 	savedListIsEmpty := savedIsSet && savedIsList && len(saved) == 0
 	if len(rules) == 0 && !savedListIsEmpty {
-		return m.store.Unset(scope, denyRulesPath)
+		return m.store.Unset(scope, rulesPath(permission))
 	}
 	list := make([]any, len(rules))
 	for index, rule := range rules {
 		list[index] = rule
 	}
-	return m.store.Set(scope, denyRulesPath, list)
+	return m.store.Set(scope, rulesPath(permission), list)
 }
 
-func (m *Model) otherScopesReadWithThisOne() []settings.Scope {
+func (m *Model) toolPermission(scope settings.Scope, tool string) string {
+	for _, permission := range strongestPermissionFirst {
+		if rules, _ := m.toolRules(scope, permission); rulesNameTool(rules, tool) {
+			return permission
+		}
+	}
+	return ""
+}
+
+func (m *Model) savedToolPermission(scope settings.Scope, tool string) string {
+	for _, permission := range strongestPermissionFirst {
+		if rules, _ := m.savedToolRules(scope, permission); rulesNameTool(rules, tool) {
+			return permission
+		}
+	}
+	return ""
+}
+
+func (m *Model) patternCovering(scope settings.Scope, tool string) (pattern, permission string) {
+	for _, accepting := range listsThatAcceptPatterns {
+		rules, _ := m.toolRules(scope, accepting)
+		if covering := patternCoveringTool(rules, tool); covering != "" {
+			return covering, accepting
+		}
+	}
+	return "", ""
+}
+
+func (m *Model) setToolPermission(scope settings.Scope, tool, permission string) error {
+	rewritten := map[string][]string{}
+	for _, list := range strongestPermissionFirst {
+		rules, isList := m.toolRules(scope, list)
+		if !isList {
+			return fmt.Errorf("permissions.%s in %s is not a list of strings. Fix it in Permission settings with e first.", list, scope.Name())
+		}
+		switch {
+		case list != permission:
+			rewritten[list] = withoutRulesNaming(rules, tool)
+		case rulesNameTool(rules, tool):
+			rewritten[list] = rules
+		default:
+			rewritten[list] = append(rules, tool)
+		}
+	}
+	for _, list := range strongestPermissionFirst {
+		if err := m.writeToolRules(scope, list, rewritten[list]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Model) scopesReadTogether() []settings.Scope {
 	if m.scope.IsFile() {
-		return nil
+		return []settings.Scope{m.scope}
 	}
-	var others []settings.Scope
-	for _, scope := range settings.AllScopes {
-		if scope != m.scope {
-			others = append(others, scope)
-		}
-	}
-	return others
+	return settings.AllScopes
 }
 
-type toolStanding struct {
-	namedHere   bool
-	patternHere string
-	elsewhere   []settings.Scope
-}
-
-func (m *Model) toolStanding(tool string) toolStanding {
-	here, _ := m.denyRules(m.scope)
-	standing := toolStanding{namedHere: rulesNameTool(here, tool)}
-	if !standing.namedHere {
-		standing.patternHere = patternCoveringTool(here, tool)
-	}
-	for _, scope := range m.otherScopesReadWithThisOne() {
-		if rules, _ := m.denyRules(scope); rulesDisableTool(rules, tool) {
-			standing.elsewhere = append(standing.elsewhere, scope)
+func (m *Model) toolPermissionInEffect(tool string) (permission string, setBy []settings.Scope) {
+	for _, candidate := range strongestPermissionFirst {
+		for _, scope := range m.scopesReadTogether() {
+			if m.toolPermission(scope, tool) == candidate {
+				setBy = append(setBy, scope)
+			}
+		}
+		if len(setBy) > 0 {
+			return candidate, setBy
 		}
 	}
-	return standing
+	return "", nil
 }
 
 func scopeTitles(scopes []settings.Scope) string {
@@ -148,12 +200,14 @@ func scopeTitles(scopes []settings.Scope) string {
 }
 
 func (m *Model) unlistedToolRules(listed map[string]bool) []string {
-	here, _ := m.denyRules(m.scope)
-	savedHere, _ := m.savedDenyRules(m.scope)
-	ruleLists := [][]string{here, savedHere}
-	for _, scope := range m.otherScopesReadWithThisOne() {
-		rules, _ := m.denyRules(scope)
-		ruleLists = append(ruleLists, rules)
+	var ruleLists [][]string
+	for _, permission := range strongestPermissionFirst {
+		saved, _ := m.savedToolRules(m.scope, permission)
+		ruleLists = append(ruleLists, saved)
+		for _, scope := range m.scopesReadTogether() {
+			rules, _ := m.toolRules(scope, permission)
+			ruleLists = append(ruleLists, rules)
+		}
 	}
 	var unlisted []string
 	for _, rules := range ruleLists {
@@ -165,29 +219,28 @@ func (m *Model) unlistedToolRules(listed map[string]bool) []string {
 			}
 		}
 	}
+	slices.Sort(unlisted)
 	return unlisted
 }
 
 func (m *Model) toolRows() []row {
 	listed := map[string]bool{}
-	var documented []row
+	var rows []row
 	for _, tool := range m.catalog.Tools {
 		copied := tool
 		listed[tool.Name] = true
-		documented = append(documented, row{label: tool.Name, path: denyRulesPath, summary: tool.Summary, tool: &copied, isTool: true})
+		rows = append(rows, row{label: tool.Name, summary: tool.Summary, tool: &copied, isTool: true})
 	}
-	var rows []row
 	for _, name := range m.unlistedToolRules(listed) {
-		rows = append(rows, row{label: name, path: denyRulesPath, summary: unlistedToolSummary, isTool: true})
+		rows = append(rows, row{label: name, summary: unlistedToolSummary, isTool: true})
 	}
-	return append(rows, documented...)
+	return rows
 }
 
-func (m *Model) countToolsDisabledHere() int {
-	here, _ := m.denyRules(m.scope)
+func (m *Model) countToolsSetHere() int {
 	count := 0
 	for _, candidate := range m.toolRows() {
-		if rulesNameTool(here, candidate.label) {
+		if m.toolPermission(m.scope, candidate.label) != "" {
 			count++
 		}
 	}
@@ -195,57 +248,59 @@ func (m *Model) countToolsDisabledHere() int {
 }
 
 func (m *Model) toolChangeIsUnsaved(tool string) bool {
-	here, _ := m.denyRules(m.scope)
-	saved, _ := m.savedDenyRules(m.scope)
-	return rulesNameTool(here, tool) != rulesNameTool(saved, tool)
+	return m.toolPermission(m.scope, tool) != m.savedToolPermission(m.scope, tool)
 }
 
 func (m *Model) toolValueColumn(tool string) string {
-	standing := m.toolStanding(tool)
-	switch {
-	case standing.namedHere:
-		return "disabled"
-	case standing.patternHere != "":
-		return "disabled" + styleDim.Render("  ← rule "+standing.patternHere)
-	case len(standing.elsewhere) > 0:
-		return styleDim.Render("disabled  ← " + scopeTitles(standing.elsewhere))
+	if here := m.toolPermission(m.scope, tool); here != "" {
+		return here
 	}
-	return styleDim.Render("enabled")
+	if pattern, permission := m.patternCovering(m.scope, tool); pattern != "" {
+		return styleDim.Render(permission + "  ← rule " + pattern)
+	}
+	if permission, setBy := m.toolPermissionInEffect(tool); permission != "" {
+		return styleDim.Render(permission + "  ← " + scopeTitles(setBy))
+	}
+	return styleDim.Render("·")
 }
 
-func (m *Model) whereToolIsDisabled(tool string) string {
-	standing := m.toolStanding(tool)
+func (m *Model) whereToolIsSet(tool string) string {
+	var line string
 	if m.scope.IsFile() {
-		switch {
-		case standing.namedHere:
-			return "Disabled in this file."
-		case standing.patternHere != "":
-			return "Disabled in this file by the rule " + standing.patternHere + "."
+		line = "Not set in this file."
+		if here := m.toolPermission(m.scope, tool); here != "" {
+			line = "Set in this file: " + here
 		}
-		return "Not disabled in this file."
-	}
-	var disabling []settings.Scope
-	for _, scope := range settings.AllScopes {
-		if rules, _ := m.denyRules(scope); rulesDisableTool(rules, tool) {
-			disabling = append(disabling, scope)
+	} else {
+		var parts []string
+		for _, scope := range settings.AllScopes {
+			if permission := m.toolPermission(scope, tool); permission != "" {
+				parts = append(parts, scope.Title()+": "+permission)
+			}
+		}
+		line = "Not set in any settings file."
+		if len(parts) > 0 {
+			line = "Set in " + strings.Join(parts, " · ")
+		}
+		if winner, _ := m.toolPermissionInEffect(tool); len(parts) > 1 {
+			line += "  → " + winner + " wins"
 		}
 	}
-	if len(disabling) == 0 {
-		return "Not disabled in any settings file."
+	if pattern, permission := m.patternCovering(m.scope, tool); pattern != "" {
+		line += "  Covered here by the " + permission + " rule " + pattern + "."
 	}
-	where := "Disabled in " + strings.ReplaceAll(scopeTitles(disabling), ", ", " · ")
-	if standing.patternHere != "" {
-		where += "  (here by the rule " + standing.patternHere + ")"
-	}
-	return where
+	return line
 }
 
 func (m *Model) toolDetailLines(current row, width int) []string {
-	title := styleHeading.Render(current.label) + styleDim.Render("  tool")
+	title := styleHeading.Render(current.label) + styleDim.Render("  tool · scope: Any file")
 	if current.tool != nil && current.tool.Removed {
 		title += "  " + styleWarn.Render("removed from Claude Code")
 	}
-	blocks := []string{title, styleAccent.Render(wrap(m.whereToolIsDisabled(current.label), width))}
+	blocks := []string{title, styleAccent.Render(wrap(m.whereToolIsSet(current.label), width))}
+	for _, permission := range strongestPermissionFirst {
+		blocks = append(blocks, wrap(styleAccent.Render(permission)+": "+permissionMeanings[permission], width))
+	}
 	description := current.summary
 	if current.tool != nil {
 		if current.tool.Permission != "" {
@@ -261,124 +316,132 @@ func (m *Model) toolDetailLines(current row, width int) []string {
 	if current.label == "EndConversation" {
 		blocks = append(blocks, styleWarn.Render(wrap(endConversationNote, width)))
 	}
-	blocks = append(blocks, styleDim.Render(wrap(howToolsAreDisabled, width)), styleDim.Render(truncate(catalog.ToolsDocsURL, width)))
+	blocks = append(blocks, styleDim.Render(wrap(whereToolRulesLive, width)), styleDim.Render(truncate(catalog.ToolsDocsURL, width)))
 	if m.catalog.IsSlim && current.tool != nil {
-		blocks = append(blocks, styleDim.Render(wrap("Press U to download full descriptions from the official docs.", width)))
+		blocks = append(blocks, styleDim.Render(wrap("Press U to download full descriptions and examples from the official docs.", width)))
 	}
 	return strings.Split(strings.Join(blocks, "\n"), "\n")
 }
 
-func (m *Model) stillDisabledNote(tool string) string {
-	standing := m.toolStanding(tool)
-	switch {
-	case standing.patternHere != "":
-		return " The rule " + standing.patternHere + " in this file still disables it."
-	case len(standing.elsewhere) > 0:
-		return " It stays disabled by " + scopeTitles(standing.elsewhere) + " settings."
+func (m *Model) strongerRuleNote(tool, permission string) string {
+	winner, setBy := m.toolPermissionInEffect(tool)
+	if winner == "" || winner == permission {
+		return ""
 	}
-	return ""
+	return fmt.Sprintf(" %s settings say %s, which wins.", scopeTitles(setBy), winner)
 }
 
-func (m *Model) enableToolHere(tool string, rules []string) {
-	if err := m.writeDenyRules(m.scope, withoutRulesNaming(rules, tool)); err != nil {
+func (m *Model) editToolPermission(current row) {
+	if reason := m.whyNotEditable(current); reason != "" {
+		m.complain("%s", reason)
+		return
+	}
+	tool := current.label
+	here := m.toolPermission(m.scope, tool)
+	var options []pickerOption
+	cursor := 0
+	for index, permission := range strongestPermissionFirst {
+		options = append(options, pickerOption{label: permission, description: permissionMeanings[permission]})
+		if permission == here {
+			cursor = index
+		}
+	}
+	unsetIndex := len(options)
+	options = append(options, pickerOption{label: "Unset", description: "remove the tool's rule from this file and use the default"})
+	m.editor = &pickerEditor{heading: tool, options: options, cursor: cursor, choose: func(m *Model, index int) editor {
+		if index == unsetIndex {
+			m.unsetTool(tool)
+			return nil
+		}
+		permission := options[index].label
+		if err := m.setToolPermission(m.scope, tool, permission); err != nil {
+			m.complain("%v", err)
+			return nil
+		}
+		m.rebuildRows()
+		m.say("Set %s to %s in %s (not saved yet).%s", tool, permission, m.scope.Name(), m.strongerRuleNote(tool, permission))
+		return nil
+	}}
+}
+
+func (m *Model) unsetTool(tool string) {
+	if m.toolPermission(m.scope, tool) == "" {
+		m.say("%s is not set in %s.", tool, m.scope.Name())
+		return
+	}
+	if err := m.setToolPermission(m.scope, tool, ""); err != nil {
 		m.complain("%v", err)
 		return
 	}
 	m.rebuildRows()
-	m.say("Enabled %s in %s (not saved yet).%s", tool, m.scope.Name(), m.stillDisabledNote(tool))
+	m.say("Unset %s in %s. Press u to bring it back.", tool, m.scope.Name())
 }
 
-func (m *Model) editableDenyRules(current row) (rules []string, editable bool) {
+func (m *Model) unsetCurrentTool(current row) {
 	if reason := m.whyNotEditable(current); reason != "" {
 		m.complain("%s", reason)
-		return nil, false
-	}
-	rules, isList := m.denyRules(m.scope)
-	if !isList {
-		m.complain("%s", denyRulesAreNotList)
-		return nil, false
-	}
-	return rules, true
-}
-
-func (m *Model) switchTool(current row) {
-	rules, editable := m.editableDenyRules(current)
-	if !editable {
 		return
 	}
-	tool := current.label
-	standing := m.toolStanding(tool)
-	switch {
-	case standing.namedHere:
-		m.enableToolHere(tool, rules)
-	case standing.patternHere != "":
-		m.complain("%s is disabled by the rule %s in this file. Select %s in this list and press enter to remove it.", tool, standing.patternHere, standing.patternHere)
-	default:
-		if err := m.writeDenyRules(m.scope, append(rules, tool)); err != nil {
-			m.complain("%v", err)
-			return
-		}
-		m.rebuildRows()
-		m.say("Disabled %s in %s (not saved yet). Claude no longer sees the tool.", tool, m.scope.Name())
-	}
-}
-
-func (m *Model) enableCurrentTool(current row) {
-	rules, editable := m.editableDenyRules(current)
-	if !editable {
-		return
-	}
-	if !rulesNameTool(rules, current.label) {
-		m.say("%s is not disabled in %s.%s", current.label, m.scope.Name(), m.stillDisabledNote(current.label))
-		return
-	}
-	m.enableToolHere(current.label, rules)
+	m.unsetTool(current.label)
 }
 
 func (m *Model) revertTool(current row) {
-	rules, isList := m.denyRules(m.scope)
-	saved, savedIsList := m.savedDenyRules(m.scope)
-	if !isList || !savedIsList {
-		m.store.Revert(m.scope, denyRulesPath)
-	} else {
-		restored := withoutRulesNaming(rules, current.label)
+	tool := current.label
+	for _, permission := range strongestPermissionFirst {
+		rules, isList := m.toolRules(m.scope, permission)
+		saved, savedIsList := m.savedToolRules(m.scope, permission)
+		if !isList || !savedIsList {
+			m.store.Revert(m.scope, rulesPath(permission))
+			continue
+		}
+		restored := withoutRulesNaming(rules, tool)
 		for _, rule := range saved {
-			if ruleNamesTool(rule, current.label) {
+			if ruleNamesTool(rule, tool) {
 				restored = append(restored, rule)
 			}
 		}
-		if err := m.writeDenyRules(m.scope, restored); err != nil {
+		if err := m.writeToolRules(m.scope, permission, restored); err != nil {
 			m.complain("%v", err)
 			return
 		}
 	}
 	m.rebuildRows()
-	m.say("Reverted %s to what is saved.", current.label)
+	m.say("Reverted %s to what is saved.", tool)
 }
 
-func (m *Model) addToolByName() {
+func (m *Model) selectRowLabelled(label string) {
+	for index, candidate := range m.rows {
+		if candidate.label == label {
+			m.rowIndex = index
+		}
+	}
+}
+
+func (m *Model) addToolRule() {
 	if err := m.store.CanEdit(m.scope); err != nil {
 		m.complain("%v", err)
 		return
 	}
-	hint := "Type a tool name such as mcp__github__create_issue, an MCP server such as mcp__github, or a pattern such as mcp__*. Rules for part of a tool, such as Bash(rm *), go in permissions.deny under Permission settings."
-	m.editor = newInputEditor("Disable a tool by name in "+m.scope.Name(), hint, "", func(m *Model, text string) (editor, error) {
-		tool := strings.TrimSpace(text)
-		if tool == "" || strings.ContainsAny(tool, "() \t") {
-			return nil, errors.New("write only the tool's name, without parentheses or spaces")
+	hint := "Type NAME=value and press enter. The value is allow, ask or deny. NAME is a tool such as mcp__github__create_issue, an MCP server such as mcp__github, or a pattern such as mcp__* (ask and deny only)."
+	m.editor = newInputEditor("Add a rule for a tool to "+m.scope.Name(), hint, "", func(m *Model, text string) (editor, error) {
+		tool, permission, hasSeparator := strings.Cut(text, "=")
+		tool, permission = strings.TrimSpace(tool), strings.TrimSpace(permission)
+		switch {
+		case !hasSeparator || tool == "":
+			return nil, errors.New("write it as NAME=value")
+		case strings.ContainsAny(tool, "() \t"):
+			return nil, errors.New("NAME is only the tool's name, without parentheses or spaces")
+		case !slices.Contains(strongestPermissionFirst, permission):
+			return nil, errors.New("the value is allow, ask or deny")
+		case strings.ContainsAny(tool, "*?[") && !slices.Contains(listsThatAcceptPatterns, permission):
+			return nil, errors.New("Claude Code accepts a pattern in ask and deny rules only")
 		}
-		rules, isList := m.denyRules(m.scope)
-		if !isList {
-			return nil, errors.New(denyRulesAreNotList)
-		}
-		if rulesNameTool(rules, tool) {
-			m.say("%s is already disabled in %s.", tool, m.scope.Name())
-			return nil, nil
-		}
-		if err := m.writeDenyRules(m.scope, append(rules, tool)); err != nil {
+		if err := m.setToolPermission(m.scope, tool, permission); err != nil {
 			return nil, err
 		}
-		m.say("Disabled %s in %s (not saved yet).", tool, m.scope.Name())
+		m.rebuildRows()
+		m.selectRowLabelled(tool)
+		m.say("Set %s to %s in %s (not saved yet).", tool, permission, m.scope.Name())
 		return nil, nil
 	})
 }
@@ -389,41 +452,30 @@ func (m *Model) offerToolForAllConfigs(current row) {
 		m.say("%s", onlyOneConfigOpen)
 		return
 	}
-	for _, config := range configs {
-		if err := m.store.CanEdit(config); err != nil {
-			m.complain("%v", err)
-			return
-		}
-		if _, isList := m.denyRules(config); !isList {
-			m.complain("permissions.deny in %s is not a list of strings, so the tool cannot be switched there.", config.Name())
-			return
-		}
-	}
 	tool := current.label
-	disable := m.toolStanding(tool).namedHere
-	action, detail := "Enable", "The tool's name is removed from permissions.deny in each of these files."
-	if disable {
-		action, detail = "Disable", "Each of these files gets the tool's name in permissions.deny."
+	permission := m.toolPermission(m.scope, tool)
+	if permission == "" {
+		m.complain("%s is not set in %s, so there is no value to apply to the other configs.", tool, m.scope.Name())
+		return
+	}
+	for _, config := range configs {
+		if reason := m.whyNotEditableIn(config, current); reason != "" {
+			m.complain("%s cannot go into %s: %s", tool, config.Name(), reason)
+			return
+		}
 	}
 	m.editor = &confirmEditor{
-		heading: fmt.Sprintf("%s %s in all %d configs?", action, tool, len(configs)),
-		detail:  detail + " Nothing is written until you save with ctrl+s.",
+		heading: fmt.Sprintf("Set %s to %s in all %d configs?", tool, permission, len(configs)),
+		detail:  "The value in " + m.scope.Name() + " is copied into each of these files. Nothing is written until you save with ctrl+s.",
 		files:   m.configPaths(configs),
 		apply: func(m *Model) {
 			for _, config := range configs {
-				rules, _ := m.denyRules(config)
-				switch {
-				case !disable:
-					rules = withoutRulesNaming(rules, tool)
-				case !rulesNameTool(rules, tool):
-					rules = append(rules, tool)
-				}
-				if err := m.writeDenyRules(config, rules); err != nil {
+				if err := m.setToolPermission(config, tool, permission); err != nil {
 					m.complain("%v", err)
 					return
 				}
 			}
-			m.say("%sd %s in %d configs (not saved yet). Press ctrl+s to save.", action, tool, len(configs))
+			m.say("Set %s to %s in %d configs (not saved yet). Press ctrl+s to save.", tool, permission, len(configs))
 		},
 	}
 }
@@ -431,13 +483,13 @@ func (m *Model) offerToolForAllConfigs(current row) {
 func (m *Model) handleToolKey(name string, current row) (handled bool) {
 	switch name {
 	case "enter", "space":
-		m.switchTool(current)
+		m.editToolPermission(current)
 	case "x", "delete", "backspace":
-		m.enableCurrentTool(current)
+		m.unsetCurrentTool(current)
 	case "u":
 		m.revertTool(current)
 	case "e":
-		m.say("Tools are switched with enter. Rules for part of a tool, such as Bash(rm *), go in permissions.deny under Permission settings.")
+		m.say("A tool's value is not JSON of its own. Edit permissions.allow, permissions.ask or permissions.deny under Permission settings.")
 	case "A":
 		m.offerToolForAllConfigs(current)
 	default:

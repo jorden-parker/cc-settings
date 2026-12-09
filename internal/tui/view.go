@@ -201,8 +201,6 @@ func (m *Model) hintLine() string {
 		return "↑↓ section · enter open · " + m.scopeHint() + "/ search · b status line · ctrl+s save · ? help · q quit"
 	case m.showingBuilder():
 		return "a add · / search segments · d delete · enter style · c colour · i install · ctrl+s save · ? help"
-	case m.filter == "" && m.currentSection().kind == sectionTools:
-		return "enter disable or enable · a add by name · u revert · " + m.scopeHint() + "/ search · ctrl+s save · ? help · q quit"
 	}
 	return "enter edit · e JSON · x unset · u revert · " + m.scopeHint() + "/ search · ctrl+s save · ? help · q quit"
 }
@@ -223,9 +221,10 @@ func (m *Model) countSetInSection(current section) int {
 				count++
 			}
 		}
+		if current.title == toolsTitle {
+			count += m.countToolsSetHere()
+		}
 		return count
-	case sectionTools:
-		return m.countToolsDisabledHere()
 	case sectionEnvironment:
 		return len(m.store.ObjectKeys(m.scope, []string{"env"}))
 	case sectionUnrecognized:
