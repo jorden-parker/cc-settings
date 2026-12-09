@@ -17,6 +17,7 @@ type Environment struct {
 	GoBinDirectories    []string
 	FishConfigDirectory string
 	ZshDirectory        string
+	DataDirectory       string
 	Writable            func(directory string) bool
 }
 
@@ -43,6 +44,10 @@ func Detect() Environment {
 		configHome = filepath.Join(home, ".config")
 	}
 	environment.FishConfigDirectory = filepath.Join(configHome, "fish")
+	environment.DataDirectory = os.Getenv("XDG_DATA_HOME")
+	if environment.DataDirectory == "" {
+		environment.DataDirectory = filepath.Join(home, ".local", "share")
+	}
 	if goBin := os.Getenv("GOBIN"); goBin != "" {
 		environment.GoBinDirectories = append(environment.GoBinDirectories, goBin)
 	}
@@ -180,10 +185,51 @@ func appendLineOnce(file, mustContain, line string) (bool, error) {
 	return true, os.WriteFile(file, []byte(content), mode)
 }
 
+const profileMarker = "# added by cc-settings"
+
+func usesFish(environment Environment) bool {
+	return filepath.Base(environment.Shell) == "fish" || directoryExists(environment.FishConfigDirectory)
+}
+
+func zshProfile(environment Environment) string {
+	file := filepath.Join(environment.ZshDirectory, ".zshrc")
+	if filepath.Base(environment.Shell) == "zsh" || fileExists(file) {
+		return file
+	}
+	return ""
+}
+
+func bashProfileCandidates(environment Environment) []string {
+	var candidates []string
+	for _, name := range []string{".bashrc", ".bash_profile", ".profile"} {
+		candidates = append(candidates, filepath.Join(environment.Home, name))
+	}
+	return candidates
+}
+
+func bashProfile(environment Environment) string {
+	for _, candidate := range bashProfileCandidates(environment) {
+		if fileExists(candidate) {
+			return candidate
+		}
+	}
+	if filepath.Base(environment.Shell) != "bash" {
+		return ""
+	}
+	if environment.OperatingSystem == "darwin" {
+		return filepath.Join(environment.Home, ".bash_profile")
+	}
+	return filepath.Join(environment.Home, ".bashrc")
+}
+
+func fishPathFile(environment Environment) string {
+	return filepath.Join(environment.FishConfigDirectory, "conf.d", "cc-settings.fish")
+}
+
 func AddToPath(environment Environment, directory string) ([]ProfileChange, error) {
-	shell := filepath.Base(environment.Shell)
 	var changes []ProfileChange
-	record := func(file, line string, changed bool, err error) error {
+	add := func(file, line string) error {
+		changed, err := appendLineOnce(file, directory, line)
 		if err != nil {
 			return err
 		}
@@ -192,38 +238,17 @@ func AddToPath(environment Environment, directory string) ([]ProfileChange, erro
 		}
 		return nil
 	}
-	if shell == "fish" || directoryExists(environment.FishConfigDirectory) {
-		file := filepath.Join(environment.FishConfigDirectory, "conf.d", "cc-settings.fish")
-		line := "fish_add_path -g " + shellQuoted(directory)
-		changed, err := appendLineOnce(file, directory, line)
-		if err := record(file, line, changed, err); err != nil {
+	if usesFish(environment) {
+		if err := add(fishPathFile(environment), "fish_add_path -g "+shellQuoted(directory)); err != nil {
 			return changes, err
 		}
 	}
-	exportLine := `export PATH="` + directory + `:$PATH"`
-	zshFile := filepath.Join(environment.ZshDirectory, ".zshrc")
-	if shell == "zsh" || fileExists(zshFile) {
-		changed, err := appendLineOnce(zshFile, directory, exportLine)
-		if err := record(zshFile, exportLine, changed, err); err != nil {
-			return changes, err
+	exportLine := `export PATH="` + directory + `:$PATH" ` + profileMarker
+	for _, profile := range []string{zshProfile(environment), bashProfile(environment)} {
+		if profile == "" {
+			continue
 		}
-	}
-	bashFile := ""
-	for _, name := range []string{".bashrc", ".bash_profile", ".profile"} {
-		if candidate := filepath.Join(environment.Home, name); fileExists(candidate) {
-			bashFile = candidate
-			break
-		}
-	}
-	if bashFile == "" && shell == "bash" {
-		bashFile = filepath.Join(environment.Home, ".bashrc")
-		if environment.OperatingSystem == "darwin" {
-			bashFile = filepath.Join(environment.Home, ".bash_profile")
-		}
-	}
-	if bashFile != "" {
-		changed, err := appendLineOnce(bashFile, directory, exportLine)
-		if err := record(bashFile, exportLine, changed, err); err != nil {
+		if err := add(profile, exportLine); err != nil {
 			return changes, err
 		}
 	}
