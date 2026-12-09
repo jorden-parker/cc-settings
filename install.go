@@ -75,24 +75,22 @@ func runInstall(arguments []string, _ io.Reader, output, errorOutput io.Writer) 
 	} else {
 		fmt.Fprintf(output, "%s is already this binary; nothing to copy.\n", target)
 	}
-	shellSetupChanged := false
-	if onPath {
+	changes, err := install.AddToPath(environment, directory)
+	if err != nil {
+		return fail(err)
+	}
+	for _, change := range changes {
+		fmt.Fprintf(output, "Added %s to PATH in %s\n", directory, change.File)
+	}
+	shellSetupChanged := len(changes) > 0
+	switch {
+	case onPath:
 		fmt.Fprintf(output, "%s is already on your PATH, so `cc-settings` works from any terminal.\n", directory)
 		if first := install.FirstOnPath(environment, installedName()); first != "" && first != target {
 			fmt.Fprintf(output, "Note: %s comes earlier on your PATH and runs instead. Remove it to use the new copy.\n", first)
 		}
-	} else {
-		changes, err := install.AddToPath(environment, directory)
-		if err != nil {
-			return fail(err)
-		}
-		for _, change := range changes {
-			fmt.Fprintf(output, "Added %s to PATH in %s\n", directory, change.File)
-		}
-		if len(changes) == 0 {
-			fmt.Fprintf(output, "%s is not on your PATH and no shell profile needed changing or could be found. Add that folder to PATH to run `cc-settings` by name.\n", directory)
-		}
-		shellSetupChanged = len(changes) > 0
+	case len(changes) == 0:
+		fmt.Fprintf(output, "%s is not on your PATH and no shell profile needed changing or could be found. Add that folder to PATH to run `cc-settings` by name.\n", directory)
 	}
 	if !options.skipCompletions {
 		setups, err := install.InstallCompletions(environment, completionScript)

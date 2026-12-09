@@ -141,3 +141,20 @@ func TestInstallCommandAddsTheFolderToPathWhenItIsNotThere(t *testing.T) {
 		t.Fatalf("output %q", output.String())
 	}
 }
+
+func TestInstallCommandAddsTheFolderToEveryShellEvenWhenTheCurrentPathHasIt(t *testing.T) {
+	isolated := isolateHome(t, "/bin/zsh")
+	os.MkdirAll(filepath.Join(isolated.configHome, "fish"), 0o755)
+	var output, errorOutput bytes.Buffer
+	if status := run([]string{"install", "--dir", isolated.binFolder}, strings.NewReader(""), &output, &errorOutput); status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput.String())
+	}
+	zshrc, err := os.ReadFile(filepath.Join(isolated.home, ".zshrc"))
+	if err != nil || !strings.Contains(string(zshrc), `export PATH="`+isolated.binFolder+`:$PATH"`) {
+		t.Fatalf("zshrc %q err %v", zshrc, err)
+	}
+	fishFile, err := os.ReadFile(filepath.Join(isolated.configHome, "fish", "conf.d", "cc-settings.fish"))
+	if err != nil || !strings.Contains(string(fishFile), isolated.binFolder) {
+		t.Fatalf("fish file %q err %v", fishFile, err)
+	}
+}

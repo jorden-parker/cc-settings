@@ -149,7 +149,9 @@ func TestInstallCanSkipCompletions(t *testing.T) {
 	}
 	mustExist(t, filepath.Join(isolated.binFolder, installedName()))
 	mustBeGone(t, filepath.Join(isolated.dataHome, "cc-settings"))
-	mustBeGone(t, filepath.Join(isolated.home, ".zshrc"))
+	if zshrc, _ := os.ReadFile(filepath.Join(isolated.home, ".zshrc")); strings.Contains(string(zshrc), "completion.zsh") {
+		t.Fatalf("zshrc must not load completions:\n%s", zshrc)
+	}
 }
 
 func installEverything(t *testing.T) (isolated isolatedHome, binary, userSettings, layout string) {

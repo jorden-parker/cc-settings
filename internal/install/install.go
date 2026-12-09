@@ -162,13 +162,15 @@ func shellQuoted(path string) string {
 	return path
 }
 
-func appendLineOnce(file, mustContain, line string) (bool, error) {
+func appendLineOnce(file, line string, presentIfContainsAny ...string) (bool, error) {
 	existing, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	if strings.Contains(string(existing), mustContain) {
-		return false, nil
+	for _, marker := range presentIfContainsAny {
+		if strings.Contains(string(existing), marker) {
+			return false, nil
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return false, err
@@ -226,10 +228,28 @@ func fishPathFile(environment Environment) string {
 	return filepath.Join(environment.FishConfigDirectory, "conf.d", "cc-settings.fish")
 }
 
+var systemDirectories = map[string]bool{"/usr/local/bin": true, "/usr/bin": true, "/bin": true, "/usr/sbin": true, "/sbin": true}
+
+func spellingsOf(environment Environment, directory string) []string {
+	spellings := []string{directory}
+	home := filepath.Clean(environment.Home)
+	if relative, err := filepath.Rel(home, directory); err == nil && environment.Home != "" && !strings.HasPrefix(relative, "..") {
+		for _, homeSpelling := range []string{"$HOME", "${HOME}", "~"} {
+			spellings = append(spellings, homeSpelling+"/"+filepath.ToSlash(relative))
+		}
+	}
+	return spellings
+}
+
 func AddToPath(environment Environment, directory string) ([]ProfileChange, error) {
 	var changes []ProfileChange
+	directory = filepath.Clean(directory)
+	if systemDirectories[directory] {
+		return changes, nil
+	}
+	spellings := spellingsOf(environment, directory)
 	add := func(file, line string) error {
-		changed, err := appendLineOnce(file, directory, line)
+		changed, err := appendLineOnce(file, line, spellings...)
 		if err != nil {
 			return err
 		}

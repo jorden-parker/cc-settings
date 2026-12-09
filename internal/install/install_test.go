@@ -195,3 +195,26 @@ func TestShadowingBinaryIsFound(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestAddToPathLeavesSystemFoldersAlone(t *testing.T) {
+	home := t.TempDir()
+	environment := environmentWithPath(home)
+	environment.Shell = "/bin/zsh"
+	changes, err := AddToPath(environment, "/usr/local/bin")
+	if err != nil || len(changes) != 0 {
+		t.Fatalf("changes %+v err %v", changes, err)
+	}
+}
+
+func TestAddToPathRecognisesAFolderWrittenRelativeToHome(t *testing.T) {
+	home := t.TempDir()
+	environment := environmentWithPath(home)
+	environment.Shell = "/bin/zsh"
+	for _, existing := range []string{`export PATH="$HOME/.local/bin:$PATH"`, `path+=(~/.local/bin)`, `export PATH="${HOME}/.local/bin:$PATH"`} {
+		os.WriteFile(filepath.Join(home, ".zshrc"), []byte(existing+"\n"), 0o644)
+		changes, err := AddToPath(environment, filepath.Join(home, ".local", "bin"))
+		if err != nil || len(changes) != 0 {
+			t.Fatalf("%s: changes %+v err %v", existing, changes, err)
+		}
+	}
+}

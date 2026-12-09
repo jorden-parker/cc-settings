@@ -63,7 +63,7 @@ func InstallCompletions(environment Environment, script func(shell string) (stri
 			return setups, err
 		}
 		quoted := shellQuoted(file)
-		changed, err := appendLineOnce(profile, file, "[ -r "+quoted+" ] && source "+quoted+" "+profileMarker)
+		changed, err := appendLineOnce(profile, "[ -r "+quoted+" ] && source "+quoted+" "+profileMarker, file)
 		if err != nil {
 			return setups, err
 		}

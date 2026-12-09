@@ -12,7 +12,7 @@ go run github.com/jorden-parker/cc-settings@latest install
 
 This builds the program and copies it into a personal bin folder that is already on your `PATH`, so `cc-settings` works from any terminal straight away. It looks for `~/.local/bin`, `~/bin`, `~/.bin`, your Go bin folder and `/usr/local/bin`, in that order, and never writes into folders that belong to other tools, such as Homebrew's.
 
-If none of those is on your `PATH`, it installs to `~/.local/bin` and adds that folder to `PATH` for the shells you use: a `conf.d/cc-settings.fish` file for fish, and one `export PATH` line in `.zshrc` and in your bash profile. It prints every file it changes.
+It then makes sure that folder is on `PATH` in every shell you use, not just the one you ran `install` from: a `conf.d/cc-settings.fish` file for fish, and one `export PATH` line in `.zshrc` and in your bash profile. A profile that already names the folder (as an absolute path, or with `$HOME` or `~`) is left alone, and system folders such as `/usr/local/bin` are never added. If no folder on your `PATH` fits, it installs to `~/.local/bin`. It prints every file it changes.
 
 It also sets up tab completion for the shells you use (see [Shell completions](#shell-completions)); `--no-completions` skips that. `--dir <folder>` chooses the folder yourself. From a checkout, `go run . install` does the same.
 
