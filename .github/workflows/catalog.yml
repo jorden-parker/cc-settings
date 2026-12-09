@@ -1,0 +1,48 @@
+name: catalog
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+
+jobs:
+  keep-built-in-catalog-current:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Compare the built-in catalog with the official docs
+        id: compare
+        run: |
+          if go run . update --check; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rebuild the built-in catalog from the official docs
+        if: steps.compare.outputs.current == 'false'
+        run: |
+          go run . update --embedded-output internal/catalog/embedded.json
+          go test ./internal/catalog/
+      - name: Commit the rebuilt catalog
+        if: steps.compare.outputs.current == 'false'
+        run: |
+          if git diff --quiet -- internal/catalog/embedded.json; then
+            echo "The rebuilt catalog is identical; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add internal/catalog/embedded.json
+          git commit -m "chore: refresh built-in catalog"
+          git pull --rebase origin main
+          git push origin HEAD:main
