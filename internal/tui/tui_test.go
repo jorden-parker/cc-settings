@@ -19,7 +19,7 @@ import (
 func testCatalog() catalog.Catalog {
 	return catalog.Catalog{
 		GeneratedAt: "2026-12-09T10:00:00Z",
-		Topics:      []string{"Model and responses", "Permission settings", "Enterprise and managed settings", "Global config settings"},
+		Topics:      []string{"Model and responses", "Permission settings", "Tools", "Enterprise and managed settings", "Global config settings"},
 		Settings: []catalog.Setting{
 			{Key: "model", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindString, Summary: "Choose the model",
 				Description: "Choose the model. Accepts an alias such as sonnet or haiku."},
@@ -41,6 +41,13 @@ func testCatalog() catalog.Catalog {
 			{Name: "API_TIMEOUT_MS", Summary: "Set the API timeout."},
 			{Name: "DISABLE_TELEMETRY", Summary: "Turn telemetry off."},
 		},
+		Tools: []catalog.Tool{
+			{Name: "Bash", Summary: "Executes shell commands in your environment.", Description: "Executes shell commands in your environment. See Bash tool behavior", Permission: "Yes"},
+			{Name: "EndConversation", Summary: "Ends the session.", Permission: "No"},
+			{Name: "Read", Summary: "Reads the contents of files.", Permission: "No"},
+			{Name: "TaskOutput", Summary: "Removed in v2.1.277.", Permission: "No", Removed: true},
+			{Name: "WebFetch", Summary: "Fetches content from a specified URL.", Description: "Fetches content from a specified URL, such as a changelog page.", Permission: "Yes"},
+		},
 	}
 }
 
@@ -53,6 +60,9 @@ type fixture struct {
 	configPath  string
 	capturePath string
 	namedFiles  []string
+
+	refresh        func() (catalog.Catalog, error)
+	refreshAtStart bool
 }
 
 func newFixture(t *testing.T, userContent string) fixture {
@@ -83,8 +93,10 @@ func (f fixture) start(t *testing.T) fixture {
 	locations.Files = f.namedFiles
 	store := settings.Open(locations)
 	f.model = New(Options{
-		Catalog: testCatalog(),
-		Store:   store,
+		Catalog:        testCatalog(),
+		Store:          store,
+		Refresh:        f.refresh,
+		RefreshAtStart: f.refreshAtStart,
 		StatusLine: StatusLineOptions{
 			ConfigPath:        f.configPath,
 			CapturePath:       f.capturePath,

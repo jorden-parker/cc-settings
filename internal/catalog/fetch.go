@@ -11,12 +11,14 @@ type Endpoints struct {
 	Reference string
 	EnvVars   string
 	Schema    string
+	Tools     string
 }
 
 var DefaultEndpoints = Endpoints{
 	Reference: "https://code.claude.com/docs/en/settings-reference.md",
 	EnvVars:   "https://code.claude.com/docs/en/env-vars.md",
 	Schema:    "https://json.schemastore.org/claude-code-settings.json",
+	Tools:     ToolsDocsURL + ".md",
 }
 
 const largestAcceptedDownload = 16 << 20
@@ -43,7 +45,11 @@ func Fetch(ctx context.Context, client *http.Client, endpoints Endpoints) (Sourc
 	if err != nil {
 		return Sources{}, nil, fmt.Errorf("settings reference: %w", err)
 	}
-	sources := Sources{Reference: reference}
+	tools, err := download(ctx, client, endpoints.Tools)
+	if err != nil {
+		return Sources{}, nil, fmt.Errorf("tools reference: %w", err)
+	}
+	sources := Sources{Reference: reference, Tools: tools}
 	var warnings []string
 	if sources.EnvVars, err = download(ctx, client, endpoints.EnvVars); err != nil {
 		sources.EnvVars = nil

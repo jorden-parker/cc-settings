@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/jorden-parker/cc-settings/internal/catalog"
@@ -17,13 +16,15 @@ import (
 type updateOptions struct {
 	appOnly        bool
 	catalogOnly    bool
+	checkOnly      bool
 	embeddedOutput string
 }
 
 func updateFlagSet(options *updateOptions) *flag.FlagSet {
 	flags := flag.NewFlagSet("update", flag.ContinueOnError)
 	flags.BoolVar(&options.appOnly, "app", false, "only upgrade cc-settings itself")
-	flags.BoolVar(&options.catalogOnly, "catalog", false, "only refresh the list of known settings from the official docs")
+	flags.BoolVar(&options.catalogOnly, "catalog", false, "only refresh the list of known settings and tools from the official docs")
+	flags.BoolVar(&options.checkOnly, "check", false, "change nothing; exit 1 if the catalog no longer matches the official docs")
 	flags.StringVar(&options.embeddedOutput, "embedded-output", "", "also write the slim catalog that ships inside the binary to this path")
 	return flags
 }
@@ -44,26 +45,52 @@ func refreshCatalogAndReport(embeddedOutput string, output, errorOutput io.Write
 			return 1
 		}
 	}
-	fmt.Fprintf(output, "%d settings and %d environment variables saved to %s\n", len(refreshed.Settings), len(refreshed.EnvVars), catalog.CachePath())
-	added, removed := catalog.Diff(previous, refreshed)
+	fmt.Fprintf(output, "%s saved to %s\n", catalogCounts(refreshed), catalog.CachePath())
 	if len(previous.Settings) > 0 {
-		if len(added) > 0 {
-			fmt.Fprintln(output, "new keys:", strings.Join(added, ", "))
+		drift := catalog.Compare(previous, refreshed)
+		for _, line := range drift.Lines() {
+			fmt.Fprintln(output, line)
 		}
-		if len(removed) > 0 {
-			fmt.Fprintln(output, "no longer documented:", strings.Join(removed, ", "))
-		}
-		if len(added) == 0 && len(removed) == 0 {
-			fmt.Fprintln(output, "no keys added or removed since the previous catalog")
+		if drift.IsEmpty() {
+			fmt.Fprintln(output, "nothing added, removed or retyped since the previous catalog")
 		}
 	}
 	return 0
+}
+
+func catalogCounts(counted catalog.Catalog) string {
+	return fmt.Sprintf("%d settings, %d environment variables and %d tools", len(counted.Settings), len(counted.EnvVars), len(counted.Tools))
+}
+
+func checkCatalogAgainstTheDocs(output, errorOutput io.Writer) int {
+	inUse := catalog.Load()
+	documented, warnings, err := catalogFromTheDocs()
+	for _, warning := range warnings {
+		fmt.Fprintln(errorOutput, "warning:", warning)
+	}
+	if err != nil {
+		fmt.Fprintln(errorOutput, "catalog check failed:", err)
+		return 1
+	}
+	drift := catalog.Compare(inUse, documented)
+	if drift.IsEmpty() {
+		fmt.Fprintf(output, "The catalog matches the official docs: %s.\n", catalogCounts(inUse))
+		return 0
+	}
+	for _, line := range drift.Lines() {
+		fmt.Fprintln(output, line)
+	}
+	fmt.Fprintf(output, "The catalog is out of date. Run %s update --catalog to refresh it.\n", programName)
+	return 1
 }
 
 func runUpdate(arguments []string, _ io.Reader, output, errorOutput io.Writer) int {
 	options := updateOptions{}
 	if status, parsed := parseFlags(updateFlagSet(&options), arguments, errorOutput); !parsed {
 		return status
+	}
+	if options.checkOnly {
+		return checkCatalogAgainstTheDocs(output, errorOutput)
 	}
 	upgradeApp := options.embeddedOutput == "" && (options.appOnly || !options.catalogOnly)
 	refresh := options.embeddedOutput != "" || options.catalogOnly || !options.appOnly

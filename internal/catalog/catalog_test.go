@@ -23,6 +23,7 @@ func buildFixtureCatalog(t *testing.T) Catalog {
 		Reference: readFixture(t, "reference.md"),
 		EnvVars:   readFixture(t, "envvars.md"),
 		Schema:    readFixture(t, "schema.json"),
+		Tools:     readFixture(t, "tools.md"),
 	}, time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
@@ -274,11 +275,128 @@ func TestInlineEnumValuesAreNotDuplicated(t *testing.T) {
 	}
 }
 
-func TestDiffListsAddedAndRemovedKeys(t *testing.T) {
-	previous := Catalog{Settings: []Setting{{Key: "kept"}, {Key: "dropped"}}}
-	current := Catalog{Settings: []Setting{{Key: "kept"}, {Key: "brandNew"}, {Key: "alsoNew"}}}
-	added, removed := Diff(previous, current)
-	if !reflect.DeepEqual(added, []string{"alsoNew", "brandNew"}) || !reflect.DeepEqual(removed, []string{"dropped"}) {
-		t.Fatalf("added %v removed %v", added, removed)
+func toolNamed(t *testing.T, built Catalog, name string) Tool {
+	t.Helper()
+	tool, found := built.Tool(name)
+	if !found {
+		t.Fatalf("tool %q missing from catalog", name)
+	}
+	return tool
+}
+
+func TestToolsComeFromTheToolTableOnly(t *testing.T) {
+	built := buildFixtureCatalog(t)
+	var names []string
+	for _, tool := range built.Tools {
+		names = append(names, tool.Name)
+	}
+	want := []string{"Agent", "Bash", "EnterWorktree", "propose_skills", "TaskOutput", "WebSearch"}
+	if !reflect.DeepEqual(names, want) {
+		t.Fatalf("tools %v want %v", names, want)
+	}
+	agent := toolNamed(t, built, "Agent")
+	if agent.Summary != "Spawns a subagent with its own context window to handle a task." {
+		t.Fatalf("summary %q", agent.Summary)
+	}
+	if !strings.Contains(agent.Description, "See Agent tool behavior") || agent.Permission != "No" {
+		t.Fatalf("agent %+v", agent)
+	}
+	if worktree := toolNamed(t, built, "EnterWorktree"); worktree.Permission != "Some worktrees" {
+		t.Fatalf("permission %q", worktree.Permission)
+	}
+}
+
+func TestRemovedToolsAreMarked(t *testing.T) {
+	built := buildFixtureCatalog(t)
+	if !toolNamed(t, built, "TaskOutput").Removed {
+		t.Fatal("a tool the docs call removed must be marked")
+	}
+	if toolNamed(t, built, "Bash").Removed {
+		t.Fatal("current tools must not be marked removed")
+	}
+}
+
+func TestSlimKeepsToolFactsWithoutLongText(t *testing.T) {
+	slim := toolNamed(t, buildFixtureCatalog(t).Slim(), "TaskOutput")
+	if slim.Description != "" {
+		t.Fatalf("slim kept long text: %+v", slim)
+	}
+	if slim.Summary == "" || slim.Permission != "No" || !slim.Removed {
+		t.Fatalf("slim lost facts: %+v", slim)
+	}
+}
+
+func TestBuildFailsWhenTheToolsPageHasNoToolTable(t *testing.T) {
+	_, err := Build(Sources{Reference: readFixture(t, "reference.md"), Tools: []byte("# Tools reference\n\nNo table here.\n")}, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "tool table") {
+		t.Fatalf("expected a clear error, got %v", err)
+	}
+}
+
+func TestChooseNewerKeepsTheBuiltInCatalogWhenTheCachedOneHasNoTools(t *testing.T) {
+	builtIn := Catalog{GeneratedAt: "2026-01-01T00:00:00Z", Tools: []Tool{{Name: "Bash"}}}
+	cachedByAnOlderRelease := Catalog{GeneratedAt: "2026-06-01T00:00:00Z"}
+	if got := chooseNewer(builtIn, &cachedByAnOlderRelease); len(got.Tools) != 1 {
+		t.Fatalf("a cached catalog without tools replaced the built-in one: %+v", got)
+	}
+	cachedWithTools := Catalog{GeneratedAt: "2026-06-01T00:00:00Z", Tools: []Tool{{Name: "Bash"}, {Name: "Read"}}}
+	if got := chooseNewer(builtIn, &cachedWithTools); len(got.Tools) != 2 {
+		t.Fatalf("a newer cached catalog with tools must win: %+v", got)
+	}
+}
+
+func TestCompareListsWhatWasAddedRemovedAndChanged(t *testing.T) {
+	previous := Catalog{
+		Settings: []Setting{{Key: "kept", Kind: KindString, Scope: "Any file"}, {Key: "dropped"}, {Key: "retyped", Kind: KindString}, {Key: "reworded", Summary: "Old words."},
+			{Key: "regrown", Kind: KindEnum, Options: []Option{{Value: "low"}}}},
+		EnvVars: []EnvVar{{Name: "KEPT_VARIABLE"}, {Name: "DROPPED_VARIABLE"}},
+		Tools:   []Tool{{Name: "Bash"}, {Name: "TaskOutput"}, {Name: "Dropped"}},
+	}
+	current := Catalog{
+		Settings: []Setting{{Key: "kept", Kind: KindString, Scope: "Any file"}, {Key: "brandNew"}, {Key: "alsoNew"}, {Key: "retyped", Kind: KindBoolean}, {Key: "reworded", Summary: "New words."},
+			{Key: "regrown", Kind: KindEnum, Options: []Option{{Value: "low"}, {Value: "high"}}}},
+		EnvVars: []EnvVar{{Name: "KEPT_VARIABLE"}, {Name: "NEW_VARIABLE"}},
+		Tools:   []Tool{{Name: "Bash"}, {Name: "TaskOutput", Removed: true}, {Name: "Workflow"}},
+	}
+	drift := Compare(previous, current)
+	want := Drift{
+		SettingsAdded:   []string{"alsoNew", "brandNew"},
+		SettingsRemoved: []string{"dropped"},
+		SettingsChanged: []string{"regrown", "retyped"},
+		EnvVarsAdded:    []string{"NEW_VARIABLE"},
+		EnvVarsRemoved:  []string{"DROPPED_VARIABLE"},
+		ToolsAdded:      []string{"Workflow"},
+		ToolsRemoved:    []string{"Dropped"},
+		ToolsChanged:    []string{"TaskOutput"},
+	}
+	if !reflect.DeepEqual(drift, want) {
+		t.Fatalf("drift %+v\nwant  %+v", drift, want)
+	}
+	if drift.IsEmpty() {
+		t.Fatal("drift with entries must not be empty")
+	}
+	if !Compare(current, current).IsEmpty() {
+		t.Fatal("a catalog does not drift from itself")
+	}
+	report := strings.Join(drift.Lines(), "\n")
+	for _, expected := range []string{"new settings: alsoNew, brandNew", "settings no longer documented: dropped", "settings whose type, values or scope changed: regrown, retyped",
+		"new environment variables: NEW_VARIABLE", "environment variables no longer documented: DROPPED_VARIABLE", "new tools: Workflow", "tools no longer documented: Dropped", "tools now marked removed or restored: TaskOutput"} {
+		if !strings.Contains(report, expected) {
+			t.Errorf("report misses %q:\n%s", expected, report)
+		}
+	}
+}
+
+func TestCatalogAgeDecidesWhenToReadTheDocsAgain(t *testing.T) {
+	generated := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	built := Catalog{GeneratedAt: generated.Format(time.RFC3339)}
+	if built.IsOlderThan(FreshFor, generated.Add(23*time.Hour)) {
+		t.Fatal("a catalog read from the docs less than a day ago is still fresh")
+	}
+	if !built.IsOlderThan(FreshFor, generated.Add(25*time.Hour)) {
+		t.Fatal("a catalog read from the docs more than a day ago is stale")
+	}
+	if !(Catalog{}).IsOlderThan(FreshFor, generated) {
+		t.Fatal("a catalog without a date counts as stale")
 	}
 }

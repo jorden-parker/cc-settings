@@ -196,11 +196,13 @@ func (m *Model) hintLine() string {
 	case m.editor != nil:
 		return m.editor.hints()
 	case m.typingFilter:
-		return "type to search names, descriptions and topics · enter keep results · esc clear"
+		return "type to search settings, variables and tools · enter keep results · esc clear"
 	case m.focus == focusSidebar:
 		return "↑↓ section · enter open · " + m.scopeHint() + "/ search · b status line · ctrl+s save · ? help · q quit"
 	case m.showingBuilder():
 		return "a add · / search segments · d delete · enter style · c colour · i install · ctrl+s save · ? help"
+	case m.filter == "" && m.currentSection().kind == sectionTools:
+		return "enter disable or enable · a add by name · u revert · " + m.scopeHint() + "/ search · ctrl+s save · ? help · q quit"
 	}
 	return "enter edit · e JSON · x unset · u revert · " + m.scopeHint() + "/ search · ctrl+s save · ? help · q quit"
 }
@@ -222,6 +224,8 @@ func (m *Model) countSetInSection(current section) int {
 			}
 		}
 		return count
+	case sectionTools:
+		return m.countToolsDisabledHere()
 	case sectionEnvironment:
 		return len(m.store.ObjectKeys(m.scope, []string{"env"}))
 	case sectionUnrecognized:
@@ -285,6 +289,9 @@ func (m *Model) docsURLForCurrentRow() string {
 	if ok && current.envVar != nil {
 		return "https://code.claude.com/docs/en/env-vars"
 	}
+	if ok && current.isTool {
+		return catalog.ToolsDocsURL
+	}
 	return "https://code.claude.com/docs/en/settings-reference"
 }
 
@@ -299,6 +306,9 @@ func displayValue(path []string, value any) string {
 }
 
 func (m *Model) valueColumn(current row) string {
+	if current.isTool {
+		return m.toolValueColumn(current.label)
+	}
 	if current.setting != nil && current.setting.IsGlobalConfig() && !m.scope.IsFile() {
 		if value, found := m.store.GlobalConfigValue(current.label); found {
 			return styleDim.Render(displayValue(current.path, value) + "  ← ~/.claude.json")
@@ -314,7 +324,17 @@ func (m *Model) valueColumn(current row) string {
 	return styleDim.Render("·")
 }
 
+func (m *Model) rowIsModified(current row) bool {
+	if current.isTool {
+		return m.toolChangeIsUnsaved(current.label)
+	}
+	return m.store.IsModified(m.scope, current.path)
+}
+
 func (m *Model) rowTag(current row) string {
+	if current.tool != nil && current.tool.Removed {
+		return "removed"
+	}
 	if current.setting == nil {
 		return ""
 	}
@@ -346,9 +366,9 @@ func (m *Model) listLines(width, height int) []string {
 		empty := "Nothing here."
 		switch {
 		case m.typingFilter && m.filter == "":
-			empty = "Type to search every setting and environment variable."
+			empty = "Type to search every setting, environment variable and tool."
 		case m.filter != "":
-			empty = "No setting or environment variable matches. Press esc to clear the search."
+			empty = "No setting, environment variable or tool matches. Press esc to clear the search."
 		case m.currentSection().kind == sectionUnrecognized:
 			empty = "Every top-level key in this file is a known setting."
 		}
@@ -378,7 +398,7 @@ func (m *Model) listLines(width, height int) []string {
 			}
 		}
 		modified := " "
-		if m.store.IsModified(m.scope, current.path) {
+		if m.rowIsModified(current) {
 			modified = styleWarn.Render("●")
 		}
 		line := marker + modified + " " + labelStyle.Render(padRight(truncate(current.label, labelWidth), labelWidth)) + " " + m.valueColumn(current)
@@ -418,6 +438,9 @@ func (m *Model) detailLines(width int) []string {
 	current, ok := m.currentRow()
 	if !ok {
 		return nil
+	}
+	if current.isTool {
+		return m.toolDetailLines(current, width)
 	}
 	var blocks []string
 	title := styleHeading.Render(current.label)

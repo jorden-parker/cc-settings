@@ -23,11 +23,12 @@ func serveFixtures(t *testing.T, available map[string]string) (*httptest.Server,
 		Reference: server.URL + "/reference",
 		EnvVars:   server.URL + "/env",
 		Schema:    server.URL + "/schema",
+		Tools:     server.URL + "/tools",
 	}
 }
 
 func TestFetchDownloadsEverySource(t *testing.T) {
-	server, endpoints := serveFixtures(t, map[string]string{"/reference": "reference.md", "/env": "envvars.md", "/schema": "schema.json"})
+	server, endpoints := serveFixtures(t, map[string]string{"/reference": "reference.md", "/env": "envvars.md", "/schema": "schema.json", "/tools": "tools.md"})
 	sources, warnings, err := Fetch(context.Background(), server.Client(), endpoints)
 	if err != nil {
 		t.Fatal(err)
@@ -35,20 +36,28 @@ func TestFetchDownloadsEverySource(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Fatalf("unexpected warnings %v", warnings)
 	}
-	if !strings.Contains(string(sources.Reference), "## Settings index") || !strings.Contains(string(sources.EnvVars), "## Variables") || !strings.Contains(string(sources.Schema), "thetaCount") {
+	if !strings.Contains(string(sources.Reference), "## Settings index") || !strings.Contains(string(sources.EnvVars), "## Variables") || !strings.Contains(string(sources.Schema), "thetaCount") || !strings.Contains(string(sources.Tools), "| Tool |") {
 		t.Fatal("a source was not downloaded")
 	}
 }
 
 func TestFetchFailsWithoutTheReference(t *testing.T) {
-	server, endpoints := serveFixtures(t, map[string]string{"/env": "envvars.md", "/schema": "schema.json"})
+	server, endpoints := serveFixtures(t, map[string]string{"/env": "envvars.md", "/schema": "schema.json", "/tools": "tools.md"})
 	if _, _, err := Fetch(context.Background(), server.Client(), endpoints); err == nil {
 		t.Fatal("expected an error when the settings reference cannot be downloaded")
 	}
 }
 
+func TestFetchFailsWithoutTheToolsReference(t *testing.T) {
+	server, endpoints := serveFixtures(t, map[string]string{"/reference": "reference.md", "/env": "envvars.md", "/schema": "schema.json"})
+	_, _, err := Fetch(context.Background(), server.Client(), endpoints)
+	if err == nil || !strings.Contains(err.Error(), "tools reference") {
+		t.Fatalf("expected an error that names the tools reference, got %v", err)
+	}
+}
+
 func TestFetchWarnsAboutMissingOptionalSources(t *testing.T) {
-	server, endpoints := serveFixtures(t, map[string]string{"/reference": "reference.md"})
+	server, endpoints := serveFixtures(t, map[string]string{"/reference": "reference.md", "/tools": "tools.md"})
 	sources, warnings, err := Fetch(context.Background(), server.Client(), endpoints)
 	if err != nil {
 		t.Fatal(err)

@@ -18,14 +18,21 @@ import (
 	"github.com/jorden-parker/cc-settings/internal/tui"
 )
 
-func refreshCatalog() (catalog.Catalog, []string, error) {
+var catalogEndpoints = catalog.DefaultEndpoints
+
+func catalogFromTheDocs() (catalog.Catalog, []string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	sources, warnings, err := catalog.Fetch(ctx, http.DefaultClient, catalog.DefaultEndpoints)
+	sources, warnings, err := catalog.Fetch(ctx, http.DefaultClient, catalogEndpoints)
 	if err != nil {
 		return catalog.Catalog{}, warnings, err
 	}
-	refreshed, err := catalog.Build(sources, time.Now())
+	built, err := catalog.Build(sources, time.Now())
+	return built, warnings, err
+}
+
+func refreshCatalog() (catalog.Catalog, []string, error) {
+	refreshed, warnings, err := catalogFromTheDocs()
 	if err != nil {
 		return catalog.Catalog{}, warnings, err
 	}
@@ -49,6 +56,7 @@ func (l *pathList) Set(path string) error {
 type editorOptions struct {
 	project string
 	files   pathList
+	offline bool
 }
 
 const mostNamedFiles = 9
@@ -57,6 +65,7 @@ func editorFlagSet(options *editorOptions) *flag.FlagSet {
 	flags := flag.NewFlagSet(programName, flag.ContinueOnError)
 	flags.StringVar(&options.project, "project", ".", "project directory whose .claude settings to edit")
 	flags.Var(&options.files, "file", "edit only this settings file, wherever it is; repeat for more files")
+	flags.BoolVar(&options.offline, "offline", false, "do not check the official docs for new settings and tools at start")
 	return flags
 }
 
@@ -105,10 +114,12 @@ func buildEditor(arguments []string, errorOutput io.Writer) (model *tui.Model, e
 			return nil, 1
 		}
 	}
+	loaded := catalog.Load()
 	return tui.New(tui.Options{
-		Catalog:    catalog.Load(),
-		Store:      store,
-		StatusLine: tui.DefaultStatusLineOptions(environment.Home, configDirectory),
+		Catalog:        loaded,
+		Store:          store,
+		StatusLine:     tui.DefaultStatusLineOptions(environment.Home, configDirectory),
+		RefreshAtStart: !options.offline && loaded.IsOlderThan(catalog.FreshFor, time.Now()),
 		Refresh: func() (catalog.Catalog, error) {
 			refreshed, _, err := refreshCatalog()
 			return refreshed, err

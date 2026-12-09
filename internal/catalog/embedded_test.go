@@ -43,3 +43,23 @@ func TestEmbeddedCatalogCoversTheDocumentedSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedCatalogCoversTheDocumentedTools(t *testing.T) {
+	embedded := Embedded()
+	if len(embedded.Tools) < 40 {
+		t.Fatalf("embedded catalog holds only %d tools", len(embedded.Tools))
+	}
+	for _, name := range []string{"Agent", "Bash", "Edit", "Read", "Write", "WebFetch", "WebSearch", "Skill", "ToolSearch"} {
+		tool, found := embedded.Tool(name)
+		if !found {
+			t.Errorf("%s missing", name)
+			continue
+		}
+		if tool.Summary == "" || tool.Permission == "" {
+			t.Errorf("%s is incomplete: %+v", name, tool)
+		}
+		if tool.Description != "" {
+			t.Errorf("%s: the embedded catalog must be the slim form", name)
+		}
+	}
+}

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/jorden-parker/cc-settings/internal/catalog"
 	"github.com/jorden-parker/cc-settings/internal/statusline"
 )
 
@@ -271,7 +274,7 @@ func TestVersionReportsTheCommitWhenItIsKnown(t *testing.T) {
 
 func TestHelpShowsThatTheFileFlagRepeats(t *testing.T) {
 	_, output, _ := runCommand(t, "", "help")
-	if !strings.Contains(output, "cc-settings [--file <file>]... [--project <folder>]") {
+	if !strings.Contains(output, "cc-settings [--file <file>]... [--offline] [--project <folder>]") {
 		t.Fatalf("help:\n%s", output)
 	}
 }
@@ -430,5 +433,122 @@ func TestZshCompletionOffersTheFileFlagMoreThanOnce(t *testing.T) {
 	status, output, _ := runCommand(t, "", "completion", "zsh")
 	if status != 0 || !strings.Contains(output, `'*--file=[`) || !strings.Contains(output, ":file:_files'") {
 		t.Fatalf("exit %d:\n%s", status, output)
+	}
+}
+
+type servedDocs struct {
+	pages map[string]string
+}
+
+func serveDocsFixtures(t *testing.T) *servedDocs {
+	t.Helper()
+	served := &servedDocs{pages: map[string]string{}}
+	for address, fixture := range map[string]string{"/reference": "reference.md", "/env": "envvars.md", "/schema": "schema.json", "/tools": "tools.md"} {
+		content, err := os.ReadFile(filepath.Join("internal", "catalog", "testdata", fixture))
+		if err != nil {
+			t.Fatal(err)
+		}
+		served.pages[address] = string(content)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		page, found := served.pages[request.URL.Path]
+		if !found {
+			http.NotFound(writer, request)
+			return
+		}
+		writer.Write([]byte(page))
+	}))
+	t.Cleanup(server.Close)
+	original := catalogEndpoints
+	t.Cleanup(func() { catalogEndpoints = original })
+	catalogEndpoints = catalog.Endpoints{
+		Reference: server.URL + "/reference",
+		EnvVars:   server.URL + "/env",
+		Schema:    server.URL + "/schema",
+		Tools:     server.URL + "/tools",
+	}
+	return served
+}
+
+func TestUpdateCatalogReportsToolsAlongsideSettings(t *testing.T) {
+	serveDocsFixtures(t)
+	isolated := isolateHome(t, "/bin/zsh")
+	status, output, errorOutput := runCommand(t, "", "update", "--catalog")
+	if status != 0 {
+		t.Fatalf("status %d: %s", status, errorOutput)
+	}
+	if !strings.Contains(output, "6 tools") {
+		t.Fatalf("the report should count the tools:\n%s", output)
+	}
+	mustExist(t, filepath.Join(isolated.cacheHome, "cc-settings", "catalog.json"))
+}
+
+func TestUpdateCheckPassesWhenTheCatalogMatchesTheDocs(t *testing.T) {
+	serveDocsFixtures(t)
+	isolateHome(t, "/bin/zsh")
+	if status, _, errorOutput := runCommand(t, "", "update", "--catalog"); status != 0 {
+		t.Fatalf("status %d: %s", status, errorOutput)
+	}
+	status, output, errorOutput := runCommand(t, "", "update", "--check")
+	if status != 0 {
+		t.Fatalf("status %d: %s%s", status, output, errorOutput)
+	}
+	if !strings.Contains(output, "matches the official docs") {
+		t.Fatalf("output %q", output)
+	}
+}
+
+func TestUpdateCheckFailsAndListsWhatTheDocsChanged(t *testing.T) {
+	served := serveDocsFixtures(t)
+	isolated := isolateHome(t, "/bin/zsh")
+	if status, _, errorOutput := runCommand(t, "", "update", "--catalog"); status != 0 {
+		t.Fatalf("status %d: %s", status, errorOutput)
+	}
+	cachePath := filepath.Join(isolated.cacheHome, "cc-settings", "catalog.json")
+	cachedBefore, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served.pages["/tools"] = strings.Replace(served.pages["/tools"], "| `WebSearch` |", "| `Workflow` | Runs a dynamic workflow | Yes |\n| `WebSearch` |", 1)
+	status, output, _ := runCommand(t, "", "update", "--check")
+	if status != 1 {
+		t.Fatalf("status %d, want 1:\n%s", status, output)
+	}
+	for _, expected := range []string{"new tools: Workflow", "out of date", "cc-settings update --catalog"} {
+		if !strings.Contains(output, expected) {
+			t.Errorf("output misses %q:\n%s", expected, output)
+		}
+	}
+	cachedAfter, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(cachedBefore, cachedAfter) {
+		t.Fatal("--check must not rewrite the catalog")
+	}
+}
+
+func TestUpdateCheckFailsWhenTheDocsCannotBeRead(t *testing.T) {
+	served := serveDocsFixtures(t)
+	isolateHome(t, "/bin/zsh")
+	delete(served.pages, "/tools")
+	status, _, errorOutput := runCommand(t, "", "update", "--check")
+	if status != 1 || !strings.Contains(errorOutput, "tools reference") {
+		t.Fatalf("status %d, error output %q", status, errorOutput)
+	}
+}
+
+func TestHelpAndCompletionOfferTheFreshnessFlags(t *testing.T) {
+	_, help, _ := runCommand(t, "", "help")
+	for _, expected := range []string{"--offline", "--check"} {
+		if !strings.Contains(help, expected) {
+			t.Errorf("help misses %s", expected)
+		}
+	}
+	_, script, _ := runCommand(t, "", "completion", "fish")
+	for _, expected := range []string{"-l offline", "-l check"} {
+		if !strings.Contains(script, expected) {
+			t.Errorf("fish completion misses %q", expected)
+		}
 	}
 }

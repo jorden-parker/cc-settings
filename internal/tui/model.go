@@ -30,12 +30,15 @@ type Options struct {
 	Store      *settings.Store
 	StatusLine StatusLineOptions
 	Refresh    func() (catalog.Catalog, error)
+
+	RefreshAtStart bool
 }
 
 type sectionKind int
 
 const (
 	sectionTopic sectionKind = iota
+	sectionTools
 	sectionEnvironment
 	sectionUnrecognized
 	sectionBuilder
@@ -53,6 +56,8 @@ type row struct {
 	summary string
 	setting *catalog.Setting
 	envVar  *catalog.EnvVar
+	tool    *catalog.Tool
+	isTool  bool
 }
 
 type focusArea int
@@ -85,6 +90,7 @@ type Model struct {
 	message        string
 	messageIsError bool
 	confirmingQuit bool
+	refreshAtStart bool
 }
 
 type tickMsg time.Time
@@ -92,6 +98,7 @@ type tickMsg time.Time
 type catalogRefreshedMsg struct {
 	refreshed catalog.Catalog
 	err       error
+	atStart   bool
 }
 
 const (
@@ -105,14 +112,15 @@ func New(options Options) *Model {
 		options.StatusLine.Now = time.Now
 	}
 	model := &Model{
-		catalog:    options.Catalog,
-		store:      options.Store,
-		refresh:    options.Refresh,
-		width:      100,
-		height:     30,
-		tabs:       options.Store.NamedScopes(),
-		statusLine: options.StatusLine,
-		builders:   map[string]*builder{},
+		catalog:        options.Catalog,
+		store:          options.Store,
+		refresh:        options.Refresh,
+		refreshAtStart: options.RefreshAtStart,
+		width:          100,
+		height:         30,
+		tabs:           options.Store.NamedScopes(),
+		statusLine:     options.StatusLine,
+		builders:       map[string]*builder{},
 	}
 	if len(model.tabs) == 0 {
 		model.tabs = settings.AllScopes
@@ -125,7 +133,25 @@ func New(options Options) *Model {
 }
 
 func (m *Model) Init() tea.Cmd {
+	if refreshing := m.refreshAtStartCommand(); refreshing != nil {
+		return tea.Batch(scheduleTick(), refreshing)
+	}
 	return scheduleTick()
+}
+
+func (m *Model) catalogRefreshCommand(atStart bool) tea.Cmd {
+	refresh := m.refresh
+	return func() tea.Msg {
+		refreshed, err := refresh()
+		return catalogRefreshedMsg{refreshed: refreshed, err: err, atStart: atStart}
+	}
+}
+
+func (m *Model) refreshAtStartCommand() tea.Cmd {
+	if !m.refreshAtStart || m.refresh == nil {
+		return nil
+	}
+	return m.catalogRefreshCommand(true)
 }
 
 func scheduleTick() tea.Cmd {
@@ -133,17 +159,27 @@ func scheduleTick() tea.Cmd {
 }
 
 func (m *Model) buildSections() {
+	var openSection *section
+	if m.sectionIndex < len(m.sections) {
+		openSection = &m.sections[m.sectionIndex]
+	}
 	m.sections = nil
 	for _, topic := range m.catalog.Topics {
 		m.sections = append(m.sections, section{title: topic, kind: sectionTopic})
 	}
 	m.sections = append(m.sections,
+		section{title: toolsTitle, kind: sectionTools},
 		section{title: environmentTitle, kind: sectionEnvironment},
 		section{title: unrecognizedTitle, kind: sectionUnrecognized},
 		section{title: builderTitle, kind: sectionBuilder},
 	)
 	if m.sectionIndex >= len(m.sections) {
 		m.sectionIndex = 0
+	}
+	for index, candidate := range m.sections {
+		if openSection != nil && candidate == *openSection {
+			m.sectionIndex = index
+		}
 	}
 }
 
@@ -199,6 +235,8 @@ func (m *Model) rowsForSection(current section) []row {
 			rows = append(rows, settingRow(setting))
 		}
 		return rows
+	case sectionTools:
+		return m.toolRows()
 	case sectionEnvironment:
 		return m.environmentRows()
 	case sectionUnrecognized:
@@ -218,6 +256,10 @@ func (m *Model) searchRows() []row {
 		candidates = append(candidates, settingRow(setting))
 		topics[setting.Key] = setting.Topic
 	}
+	for _, tool := range m.toolRows() {
+		candidates = append(candidates, tool)
+		topics[tool.label] = toolsTitle
+	}
 	candidates = append(candidates, m.environmentRows()...)
 	candidates = append(candidates, m.rowsForSection(section{kind: sectionUnrecognized})...)
 	const (
@@ -236,6 +278,8 @@ func (m *Model) searchRows() []row {
 			description = candidate.setting.Description
 		case candidate.envVar != nil:
 			description = candidate.envVar.Description
+		case candidate.tool != nil:
+			description = candidate.tool.Description
 		}
 		name := strings.ToLower(candidate.label)
 		rank := -1
@@ -338,19 +382,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) applyRefreshedCatalog(result catalogRefreshedMsg) {
+	if result.err != nil && result.atStart {
+		m.say("Could not read the official docs for new settings and tools (%v). Press U to try again.", result.err)
+		return
+	}
 	if result.err != nil {
 		m.complain("Catalog refresh failed: %v", result.err)
 		return
 	}
-	added, _ := catalog.Diff(m.catalog, result.refreshed)
+	drift := catalog.Compare(m.catalog, result.refreshed)
 	m.catalog = result.refreshed
 	m.buildSections()
 	m.rebuildRows()
-	if len(added) > 0 {
-		m.say("Catalog refreshed: %d settings, new: %s", len(result.refreshed.Settings), strings.Join(added, ", "))
-		return
+	switch {
+	case !drift.IsEmpty():
+		m.say("Catalog refreshed from the official docs: %s", strings.Join(drift.Lines(), "; "))
+	case !result.atStart:
+		m.say("Catalog refreshed: %d settings, %d environment variables and %d tools, with full descriptions", len(result.refreshed.Settings), len(result.refreshed.EnvVars), len(result.refreshed.Tools))
 	}
-	m.say("Catalog refreshed: %d settings, %d environment variables, with full descriptions", len(result.refreshed.Settings), len(result.refreshed.EnvVars))
 }
 
 func (m *Model) updateEditor(msg tea.Msg) tea.Cmd {
@@ -445,8 +494,8 @@ func (m *Model) catalogNote() string {
 	if m.catalog.IsSlim {
 		detail = "the built-in short form"
 	}
-	return fmt.Sprintf("Settings catalog: %d settings and %d environment variables, read from the official docs on %s (%s). Press U to refresh.",
-		len(m.catalog.Settings), len(m.catalog.EnvVars), m.catalog.GeneratedTime().Local().Format("2 Jan 2006"), detail)
+	return fmt.Sprintf("Settings catalog: %d settings, %d environment variables and %d tools, read from the official docs on %s (%s). It is read again at start when it is more than a day old; press U to refresh now.",
+		len(m.catalog.Settings), len(m.catalog.EnvVars), len(m.catalog.Tools), m.catalog.GeneratedTime().Local().Format("2 Jan 2006"), detail)
 }
 
 func unsavedLabel(count int) string {
@@ -654,11 +703,7 @@ func (m *Model) startCatalogRefresh() tea.Cmd {
 		return nil
 	}
 	m.say("Refreshing the settings catalog from the official docs…")
-	refresh := m.refresh
-	return func() tea.Msg {
-		refreshed, err := refresh()
-		return catalogRefreshedMsg{refreshed: refreshed, err: err}
-	}
+	return m.catalogRefreshCommand(false)
 }
 
 func (m *Model) reload() {
@@ -723,6 +768,10 @@ func (m *Model) selectSection(index int) {
 }
 
 func (m *Model) handleRowKey(name string) tea.Cmd {
+	if current, ok := m.currentRow(); ok && current.isTool && m.handleToolKey(name, current) {
+		m.clampRowIndex()
+		return nil
+	}
 	switch name {
 	case "esc":
 		if m.filter != "" {
@@ -759,8 +808,12 @@ func (m *Model) handleRowKey(name string) tea.Cmd {
 			m.say("Reverted %s to what is saved.", current.label)
 		}
 	case "a":
-		if m.currentSection().kind == sectionEnvironment && m.filter == "" {
+		switch {
+		case m.filter != "":
+		case m.currentSection().kind == sectionEnvironment:
 			m.addEnvironmentVariable()
+		case m.currentSection().kind == sectionTools:
+			m.addToolByName()
 		}
 	case "A":
 		m.offerSettingForAllConfigs()

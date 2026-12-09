@@ -35,7 +35,7 @@ func commands() []command {
 		},
 		{
 			name:    "update",
-			summary: "upgrade cc-settings, then refresh the list of known settings",
+			summary: "upgrade cc-settings, then refresh the list of known settings and tools",
 			flagSet: func() *flag.FlagSet { return updateFlagSet(&updateOptions{}) },
 			run:     runUpdate,
 		},

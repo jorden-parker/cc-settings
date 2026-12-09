@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-09T10:59:47Z",
+ "generatedAt": "2026-12-09T13:42:12Z",
  "isSlim": true,
  "topics": [
   "Model and responses",
@@ -5162,6 +5162,279 @@
   {
    "name": "VERTEX_REGION_CLAUDE_HAIKU_5_5",
    "summary": "Override region for Claude Haiku 5.5 when using Google Cloud's Agent Platform."
+  }
+ ],
+ "tools": [
+  {
+   "name": "Agent",
+   "summary": "Spawns a subagent with its own context window to handle a task.",
+   "permission": "No"
+  },
+  {
+   "name": "Artifact",
+   "summary": "Publishes an HTML or Markdown file to claude.ai as an artifact: a private, interactive page.",
+   "permission": "Yes"
+  },
+  {
+   "name": "AskUserQuestion",
+   "summary": "Asks multiple-choice questions to gather requirements or clarify ambiguity.",
+   "permission": "No"
+  },
+  {
+   "name": "Bash",
+   "summary": "Executes shell commands in your environment.",
+   "permission": "Yes"
+  },
+  {
+   "name": "CronCreate",
+   "summary": "Schedules a recurring or one-shot prompt within the current session.",
+   "permission": "No"
+  },
+  {
+   "name": "CronDelete",
+   "summary": "Cancels a session-scoped scheduled task by ID",
+   "permission": "No"
+  },
+  {
+   "name": "CronList",
+   "summary": "Lists all session-scoped scheduled tasks",
+   "permission": "No"
+  },
+  {
+   "name": "Edit",
+   "summary": "Makes targeted edits to specific files.",
+   "permission": "Yes"
+  },
+  {
+   "name": "EndConversation",
+   "summary": "Ends the session, in rare cases of sustained abusive input or when you ask Claude to end the session and then confirm.",
+   "permission": "No"
+  },
+  {
+   "name": "EnterPlanMode",
+   "summary": "Switches to plan mode to design an approach before coding",
+   "permission": "No"
+  },
+  {
+   "name": "EnterWorktree",
+   "summary": "Creates an isolated git worktree and switches into it, or switches into an existing worktree.",
+   "permission": "Some worktrees"
+  },
+  {
+   "name": "ExitPlanMode",
+   "summary": "Presents a plan for approval and exits plan mode",
+   "permission": "Yes"
+  },
+  {
+   "name": "ExitWorktree",
+   "summary": "Exits a worktree session and returns to the original directory.",
+   "permission": "Yes on v2.1.327 or later, to remove a worktree when Claude Code can't check it or finds work at risk, such as unpushed commits or files that git status lists"
+  },
+  {
+   "name": "Glob",
+   "summary": "Finds files based on pattern matching.",
+   "permission": "No"
+  },
+  {
+   "name": "Grep",
+   "summary": "Searches for patterns in file contents.",
+   "permission": "No"
+  },
+  {
+   "name": "ListAgents",
+   "summary": "Lists the agents Claude can message with SendMessage: subagents in the session, agent team teammates, your other local Claude Code sessions, and, while this session is connected to Remote Control, your cloud sessions and your Remote Control sessions on other machines.",
+   "permission": "No"
+  },
+  {
+   "name": "ListMcpResourcesTool",
+   "summary": "Lists resources exposed by connected MCP servers, leaving out MCP Apps UI resources, which are pages for a host application to render",
+   "permission": "No"
+  },
+  {
+   "name": "ListPlugins",
+   "summary": "Lists the plugins enabled for your claude.ai account.",
+   "permission": "No"
+  },
+  {
+   "name": "ListSkills",
+   "summary": "Lists the skills enabled for your claude.ai account.",
+   "permission": "No"
+  },
+  {
+   "name": "LSP",
+   "summary": "Code intelligence via language servers: jump to definitions, find references, report type errors and warnings.",
+   "permission": "No"
+  },
+  {
+   "name": "Monitor",
+   "summary": "Runs a command in the background and feeds each output line back to Claude, so it can react to log entries, file changes, or polled status mid-conversation.",
+   "permission": "Yes"
+  },
+  {
+   "name": "NotebookEdit",
+   "summary": "Modifies Jupyter notebook cells.",
+   "permission": "Yes"
+  },
+  {
+   "name": "PowerShell",
+   "summary": "Executes PowerShell commands natively.",
+   "permission": "Yes"
+  },
+  {
+   "name": "propose_skills",
+   "summary": "Shows a card of proposed skills for you to review and save to your claude.ai account.",
+   "permission": "No"
+  },
+  {
+   "name": "PushNotification",
+   "summary": "Sends a desktop notification from a local session, and a phone push with Remote Control or in a cloud session.",
+   "permission": "No"
+  },
+  {
+   "name": "Read",
+   "summary": "Reads the contents of files.",
+   "permission": "No"
+  },
+  {
+   "name": "ReadMcpResourceTool",
+   "summary": "Reads a specific MCP resource by URI",
+   "permission": "No"
+  },
+  {
+   "name": "RemoteTrigger",
+   "summary": "Creates, updates, runs, and lists cloud scheduled tasks, formerly routines, on claude.ai.",
+   "permission": "Some actions"
+  },
+  {
+   "name": "REPL",
+   "summary": "Runs the JavaScript that Claude writes in Code Mode.",
+   "permission": "No"
+  },
+  {
+   "name": "ReportFindings",
+   "summary": "Reports code-review findings as a structured list, with a file, summary, and failure scenario per finding, so Claude Code can render them instead of printing them as text.",
+   "permission": "No"
+  },
+  {
+   "name": "ScheduleWakeup",
+   "summary": "Reschedules the next iteration of a self-paced /loop.",
+   "permission": "No"
+  },
+  {
+   "name": "SearchPlugins",
+   "summary": "Searches your claude.ai plugin catalog.",
+   "permission": "No"
+  },
+  {
+   "name": "SearchSkills",
+   "summary": "Searches claude.ai skills.",
+   "permission": "No"
+  },
+  {
+   "name": "SendFeedback",
+   "summary": "Drafts a feedback report about Claude Code, covering a product problem or Claude's own behavior in the session, and queues it on your machine for you to review.",
+   "permission": "No"
+  },
+  {
+   "name": "SendMessage",
+   "summary": "Sends a message to another agent: an agent team teammate, a subagent it resumes by agent ID or name, or one of your other Claude Code sessions, on this machine or beyond it.",
+   "permission": "No"
+  },
+  {
+   "name": "SendUserFile",
+   "summary": "Sends files from the session to you with an optional caption, so a generated report, diagram, screenshot, or built artifact reaches your device instead of only being mentioned in the transcript.",
+   "permission": "No"
+  },
+  {
+   "name": "ShareOnboardingGuide",
+   "summary": "Uploads ONBOARDING.md and returns a share link teammates can open in Claude Code.",
+   "permission": "No"
+  },
+  {
+   "name": "Skill",
+   "summary": "Executes a skill within the main conversation.",
+   "permission": "Some skills"
+  },
+  {
+   "name": "SubagentHandback",
+   "summary": "Delivers a subagent's final report to whichever conversation receives that subagent's result.",
+   "permission": "No"
+  },
+  {
+   "name": "SuggestPluginInstall",
+   "summary": "Shows a card of suggested plugins you can add.",
+   "permission": "No"
+  },
+  {
+   "name": "SuggestSkills",
+   "summary": "Shows a card of claude.ai skills you can add.",
+   "permission": "No"
+  },
+  {
+   "name": "TaskCreate",
+   "summary": "Creates a new task in the task list.",
+   "permission": "No"
+  },
+  {
+   "name": "TaskGet",
+   "summary": "Retrieves full details for a specific task.",
+   "permission": "No"
+  },
+  {
+   "name": "TaskList",
+   "summary": "Lists all tasks with their current status.",
+   "permission": "No"
+  },
+  {
+   "name": "TaskOutput",
+   "summary": "Removed in v2.1.277.",
+   "permission": "No",
+   "removed": true
+  },
+  {
+   "name": "TaskStop",
+   "summary": "Stops a running background task by ID.",
+   "permission": "No"
+  },
+  {
+   "name": "TaskUpdate",
+   "summary": "Updates task status, dependencies, details, or deletes tasks.",
+   "permission": "No"
+  },
+  {
+   "name": "TodoWrite",
+   "summary": "Manages the session task checklist.",
+   "permission": "No"
+  },
+  {
+   "name": "ToolSearch",
+   "summary": "Searches for and loads deferred tools when tool search is enabled",
+   "permission": "No"
+  },
+  {
+   "name": "WaitForMcpServers",
+   "summary": "Waits for one or more MCP servers that are still connecting in the background, so a request can use their tools without restarting the session.",
+   "permission": "No"
+  },
+  {
+   "name": "WebFetch",
+   "summary": "Fetches content from a specified URL.",
+   "permission": "Yes"
+  },
+  {
+   "name": "WebSearch",
+   "summary": "Performs web searches.",
+   "permission": "Yes"
+  },
+  {
+   "name": "Workflow",
+   "summary": "Runs a dynamic workflow: a script that orchestrates many subagents in the background and returns one consolidated result",
+   "permission": "Yes"
+  },
+  {
+   "name": "Write",
+   "summary": "Creates or overwrites files.",
+   "permission": "Yes"
   }
  ]
 }

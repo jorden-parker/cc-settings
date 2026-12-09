@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -56,18 +55,28 @@ type EnvVar struct {
 	Description string `json:"description,omitempty"`
 }
 
+type Tool struct {
+	Name        string `json:"name"`
+	Summary     string `json:"summary,omitempty"`
+	Description string `json:"description,omitempty"`
+	Permission  string `json:"permission,omitempty"`
+	Removed     bool   `json:"removed,omitempty"`
+}
+
 type Catalog struct {
 	GeneratedAt string    `json:"generatedAt"`
 	IsSlim      bool      `json:"isSlim,omitempty"`
 	Topics      []string  `json:"topics"`
 	Settings    []Setting `json:"settings"`
 	EnvVars     []EnvVar  `json:"envVars,omitempty"`
+	Tools       []Tool    `json:"tools,omitempty"`
 }
 
 type Sources struct {
 	Reference []byte
 	EnvVars   []byte
 	Schema    []byte
+	Tools     []byte
 }
 
 func (s Setting) Path() []string {
@@ -124,12 +133,27 @@ func (c Catalog) EnvVar(name string) (EnvVar, bool) {
 	return EnvVar{}, false
 }
 
+func (c Catalog) Tool(name string) (Tool, bool) {
+	for _, tool := range c.Tools {
+		if tool.Name == name {
+			return tool, true
+		}
+	}
+	return Tool{}, false
+}
+
 func (c Catalog) GeneratedTime() time.Time {
 	parsed, err := time.Parse(time.RFC3339, c.GeneratedAt)
 	if err != nil {
 		return time.Time{}
 	}
 	return parsed
+}
+
+const FreshFor = 24 * time.Hour
+
+func (c Catalog) IsOlderThan(age time.Duration, now time.Time) bool {
+	return now.Sub(c.GeneratedTime()) > age
 }
 
 func Build(sources Sources, now time.Time) (Catalog, error) {
@@ -147,11 +171,18 @@ func Build(sources Sources, now time.Time) (Catalog, error) {
 			topics = append(topics, SchemaOnlyTopic)
 		}
 	}
+	var tools []Tool
+	if len(sources.Tools) > 0 {
+		if tools, err = parseTools(string(sources.Tools)); err != nil {
+			return Catalog{}, err
+		}
+	}
 	return Catalog{
 		GeneratedAt: now.UTC().Format(time.RFC3339),
 		Topics:      topics,
 		Settings:    settings,
 		EnvVars:     parseEnvVars(string(sources.EnvVars)),
+		Tools:       tools,
 	}, nil
 }
 
@@ -172,6 +203,10 @@ func (c Catalog) Slim() Catalog {
 	for _, variable := range c.EnvVars {
 		variable.Description = ""
 		slim.EnvVars = append(slim.EnvVars, variable)
+	}
+	for _, tool := range c.Tools {
+		tool.Description = ""
+		slim.Tools = append(slim.Tools, tool)
 	}
 	return slim
 }
@@ -228,10 +263,14 @@ func readCached(path string) *Catalog {
 }
 
 func chooseNewer(embedded Catalog, cached *Catalog) Catalog {
-	if cached != nil && cached.GeneratedAt >= embedded.GeneratedAt {
-		return *cached
+	if cached == nil || cached.GeneratedAt < embedded.GeneratedAt {
+		return embedded
 	}
-	return embedded
+	writtenBeforeToolsWereListed := len(cached.Tools) == 0 && len(embedded.Tools) > 0
+	if writtenBeforeToolsWereListed {
+		return embedded
+	}
+	return *cached
 }
 
 func WriteFile(path string, built Catalog) error {
@@ -243,26 +282,4 @@ func WriteFile(path string, built Catalog) error {
 		return err
 	}
 	return os.Rename(temporary, path)
-}
-
-func Diff(previous, current Catalog) (added, removed []string) {
-	previousKeys := map[string]bool{}
-	for _, setting := range previous.Settings {
-		previousKeys[setting.Key] = true
-	}
-	currentKeys := map[string]bool{}
-	for _, setting := range current.Settings {
-		currentKeys[setting.Key] = true
-		if !previousKeys[setting.Key] {
-			added = append(added, setting.Key)
-		}
-	}
-	for _, setting := range previous.Settings {
-		if !currentKeys[setting.Key] {
-			removed = append(removed, setting.Key)
-		}
-	}
-	sort.Strings(added)
-	sort.Strings(removed)
-	return added, removed
 }
