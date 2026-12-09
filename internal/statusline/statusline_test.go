@@ -99,7 +99,6 @@ func TestEverySegmentRendersTheValueFromThePayload(t *testing.T) {
 func TestSegmentsWithoutDataRenderNothing(t *testing.T) {
 	payload := loadPayload(t, "early-session.json")
 	absent := []Segment{
-		{Kind: "context"}, {Kind: "context", Style: "percent"}, {Kind: "context", Style: "remaining"},
 		{Kind: "rate5h"}, {Kind: "rate7d"}, {Kind: "spend"}, {Kind: "cache"},
 		{Kind: "effort"}, {Kind: "thinking"}, {Kind: "fast"}, {Kind: "session"},
 		{Kind: "vim"}, {Kind: "agent"}, {Kind: "pr"}, {Kind: "worktree"}, {Kind: "repo"},
@@ -289,7 +288,7 @@ func TestConfigRoundTripAndDefault(t *testing.T) {
 }
 
 func TestEveryKindIsDescribedAndRendersItsDefaultStyle(t *testing.T) {
-	payload := loadPayload(t, "payload.json")
+	payload := loadPayload(t, "full-payload.json")
 	for _, kind := range Kinds() {
 		if kind.Title == "" || kind.Source == "" {
 			t.Errorf("%s lacks a title or data source description", kind.Name)

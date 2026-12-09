@@ -123,12 +123,15 @@ func ExamplePayload(now time.Time) Payload {
 	payload.Cwd = "/home/you/code/example-app/api"
 	payload.SessionID = "3f2a9c1e-0000-4000-8000-example00000"
 	payload.SessionName = "example-session"
+	payload.PromptID = "550e8400-e29b-41d4-a716-446655440000"
 	payload.TranscriptPath = "/home/you/.claude/projects/example-app/3f2a9c1e.jsonl"
 	payload.Version = "2.1.340"
 	payload.Model.ID = "claude-opus-5-5"
 	payload.Model.DisplayName = "Opus 5.5"
 	payload.Workspace.CurrentDir = payload.Cwd
 	payload.Workspace.ProjectDir = "/home/you/code/example-app"
+	payload.Workspace.AddedDirs = []string{"/home/you/code/shared-lib"}
+	payload.Workspace.GitWorktree = "feature-x"
 	payload.Workspace.Repo = &Repository{Host: "github.com", Owner: "example-org", Name: "example-app"}
 	payload.OutputStyle.Name = "Explanatory"
 	payload.Cost.TotalCostUSD = number(2.47)
@@ -136,13 +139,22 @@ func ExamplePayload(now time.Time) Payload {
 	payload.Cost.TotalAPIDurationMS = number(610_000)
 	payload.Cost.TotalLinesAdded = count(212)
 	payload.Cost.TotalLinesRemoved = count(48)
-	payload.ContextWindow.TotalInputTokens = count(128_000)
+	payload.ContextWindow.TotalInputTokens = count(760_000)
 	payload.ContextWindow.TotalOutputTokens = count(1_900)
-	payload.ContextWindow.ContextWindowSize = count(200_000)
+	payload.ContextWindow.ContextWindowSize = count(1_000_000)
 	payload.ContextWindow.UsedPercentage = number(76)
 	payload.ContextWindow.RemainingPercentage = number(24)
-	payload.ContextWindow.CurrentUsage = &CurrentUsage{InputTokens: 9_000, OutputTokens: 1_900, CacheCreationInputTokens: 4_000, CacheReadInputTokens: 115_000}
-	payload.PromptCache = &PromptCache{Warm: true, CachingObserved: true, TTL: "1h", ExpiresAt: count(now.Add(40 * time.Minute).Unix()), Requests: 31, Misses: 2, HitRatio: number(0.88)}
+	payload.ContextWindow.CurrentUsage = &CurrentUsage{InputTokens: 9_000, OutputTokens: 1_900, CacheCreationInputTokens: 4_000, CacheReadInputTokens: 747_000}
+	payload.Exceeds200KTokens = true
+	payload.PromptCache = &PromptCache{
+		Warm: true, CachingObserved: true, TTL: "1h", ExpiresAt: count(now.Add(40 * time.Minute).Unix()),
+		Requests: 31, Misses: 2, ExpectedRebuilds: 1, HitRatio: number(0.88),
+		CacheWriteTokens: 352_000, MissRecacheTokens: 61_000,
+		LastMissAt:          count(now.Add(-12 * time.Minute).Unix()),
+		LastMissCause:       &MissCause{Causes: []string{"tools_changed"}, ToolsAdded: count(2), ToolsRemoved: count(0)},
+		MissCauses:          map[string]int64{"tools_changed": 2},
+		RecacheTokensIfCold: count(760_000),
+	}
 	payload.FastMode = true
 	payload.Effort = &struct {
 		Level string `json:"level"`

@@ -75,13 +75,27 @@ type CurrentUsage struct {
 }
 
 type PromptCache struct {
-	Warm            bool     `json:"warm"`
-	CachingObserved bool     `json:"caching_observed"`
-	TTL             string   `json:"ttl"`
-	ExpiresAt       *int64   `json:"expires_at"`
-	Requests        int64    `json:"requests"`
-	Misses          int64    `json:"misses"`
-	HitRatio        *float64 `json:"hit_ratio"`
+	Warm                bool             `json:"warm"`
+	CachingObserved     bool             `json:"caching_observed"`
+	TTL                 string           `json:"ttl"`
+	ExpiresAt           *int64           `json:"expires_at"`
+	Requests            int64            `json:"requests"`
+	Misses              int64            `json:"misses"`
+	ExpectedRebuilds    int64            `json:"expected_rebuilds"`
+	HitRatio            *float64         `json:"hit_ratio"`
+	CacheWriteTokens    int64            `json:"cache_write_tokens"`
+	MissRecacheTokens   int64            `json:"miss_recache_tokens"`
+	LastMissAt          *int64           `json:"last_miss_at"`
+	LastMissCause       *MissCause       `json:"last_miss_cause"`
+	MissCauses          map[string]int64 `json:"miss_causes"`
+	RecacheTokensIfCold *int64           `json:"recache_tokens_if_cold"`
+}
+
+type MissCause struct {
+	Causes          []string `json:"causes"`
+	ToolsAdded      *int64   `json:"tools_added,omitempty"`
+	ToolsRemoved    *int64   `json:"tools_removed,omitempty"`
+	SystemCharDelta *int64   `json:"system_char_delta,omitempty"`
 }
 
 type RateLimits struct {
@@ -131,4 +145,10 @@ func (p Payload) currentDirectory() string {
 		return p.Workspace.CurrentDir
 	}
 	return p.Cwd
+}
+
+func (p Payload) BeforeFirstResponse() bool {
+	window := p.ContextWindow
+	nothingInContext := window.TotalInputTokens == nil || *window.TotalInputTokens == 0
+	return window.CurrentUsage == nil && p.PromptCache == nil && nothingInContext
 }
