@@ -2,10 +2,14 @@ package statusline
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/jorden-parker/cc-settings/internal/appdir"
 )
@@ -48,6 +52,27 @@ func DefaultConfigPath() string {
 
 func DefaultCapturePath() string {
 	return filepath.Join(appdir.Cache(), "last-payload.json")
+}
+
+var unsafeFileNameCharacters = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+func NamedConfigPath(defaultConfigPath, settingsFile string) string {
+	settingsFile = filepath.Clean(settingsFile)
+	readable := filepath.Base(filepath.Dir(settingsFile)) + "-" + strings.TrimSuffix(filepath.Base(settingsFile), filepath.Ext(settingsFile))
+	readable = strings.Trim(unsafeFileNameCharacters.ReplaceAllString(readable, "-"), "-.")
+	fingerprint := sha256.Sum256([]byte(settingsFile))
+	return filepath.Join(filepath.Dir(defaultConfigPath), "statuslines", fmt.Sprintf("%s-%x.json", readable, fingerprint[:4]))
+}
+
+func CapturePathFor(defaultConfigPath, defaultCapturePath, configPath string) string {
+	if filepath.Clean(configPath) == filepath.Clean(defaultConfigPath) {
+		return defaultCapturePath
+	}
+	configPath = filepath.Clean(configPath)
+	readable := strings.TrimSuffix(filepath.Base(configPath), filepath.Ext(configPath))
+	readable = strings.Trim(unsafeFileNameCharacters.ReplaceAllString(readable, "-"), "-.")
+	fingerprint := sha256.Sum256([]byte(configPath))
+	return filepath.Join(filepath.Dir(defaultCapturePath), fmt.Sprintf("last-payload-%s-%x.json", readable, fingerprint[:4]))
 }
 
 func LoadConfig(path string) (Config, bool, error) {

@@ -158,3 +158,21 @@ func TestInstallCommandAddsTheFolderToEveryShellEvenWhenTheCurrentPathHasIt(t *t
 		t.Fatalf("fish file %q err %v", fishFile, err)
 	}
 }
+
+func TestStatuslineCommandKeepsEachLayoutsCapturedPayloadApart(t *testing.T) {
+	configHome, cacheHome := isolateApplicationDirectories(t)
+	defaultConfig := filepath.Join(configHome, "cc-settings", "statusline.json")
+	defaultCapture := filepath.Join(cacheHome, "cc-settings", "last-payload.json")
+	layout := statusline.NamedConfigPath(defaultConfig, "/home/me/src/loco/claude-code/settings.json")
+	statusline.SaveConfig(layout, statusline.Config{Lines: [][]statusline.Segment{{{Kind: "version"}}}})
+	var output, errorOutput bytes.Buffer
+	if status := run([]string{"statusline", "--config", layout}, bytes.NewReader(samplePayload(t)), &output, &errorOutput); status != 0 || output.String() != "v2.1.340\n" {
+		t.Fatalf("exit %d output %q error %q", status, output.String(), errorOutput.String())
+	}
+	if _, err := os.Stat(defaultCapture); err == nil {
+		t.Fatal("a named layout must not overwrite the payload captured for Claude Code's own status line")
+	}
+	if _, _, err := statusline.LoadCaptured(statusline.CapturePathFor(defaultConfig, defaultCapture, layout)); err != nil {
+		t.Fatalf("the named layout's payload was not captured: %v", err)
+	}
+}

@@ -49,6 +49,6 @@ func runStatusline(arguments []string, input io.Reader, output, errorOutput io.W
 		MaxWidth: statusline.MaxWidthFromColumns(os.Getenv("COLUMNS"), options.padding),
 	})
 	fmt.Fprintln(output, rendered)
-	statusline.Capture(statusline.DefaultCapturePath(), raw)
+	statusline.Capture(statusline.CapturePathFor(statusline.DefaultConfigPath(), statusline.DefaultCapturePath(), options.configPath), raw)
 	return 0
 }

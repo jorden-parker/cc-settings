@@ -394,3 +394,25 @@ func TestParseGitStatus(t *testing.T) {
 		t.Fatalf("detached head should show the short commit, got %q", detached.Branch)
 	}
 }
+
+func TestEachNamedSettingsFileGetsItsOwnLayoutAndCapturedPayload(t *testing.T) {
+	defaultConfig, defaultCapture := "/home/me/.config/cc-settings/statusline.json", "/home/me/.cache/cc-settings/last-payload.json"
+	loco := NamedConfigPath(defaultConfig, "/home/me/src/loco/claude-code/settings.json")
+	other := NamedConfigPath(defaultConfig, "/home/me/src/other/claude-code/settings.json")
+	if loco == other || loco == defaultConfig {
+		t.Fatalf("layouts must differ: %q %q", loco, other)
+	}
+	if loco != NamedConfigPath(defaultConfig, "/home/me/src/loco/claude-code/../claude-code/settings.json") {
+		t.Fatal("the same settings file must always get the same layout")
+	}
+	if filepath.Dir(loco) != "/home/me/.config/cc-settings/statuslines" || !strings.HasPrefix(filepath.Base(loco), "claude-code-settings-") || !strings.HasSuffix(loco, ".json") {
+		t.Fatalf("layout path %q", loco)
+	}
+	if got := CapturePathFor(defaultConfig, defaultCapture, defaultConfig); got != defaultCapture {
+		t.Fatalf("Claude Code's own layout keeps its captured payload: %q", got)
+	}
+	locoCapture, otherCapture := CapturePathFor(defaultConfig, defaultCapture, loco), CapturePathFor(defaultConfig, defaultCapture, other)
+	if locoCapture == defaultCapture || locoCapture == otherCapture || filepath.Dir(locoCapture) != filepath.Dir(defaultCapture) {
+		t.Fatalf("captured payloads must differ and stay in the cache: %q %q", locoCapture, otherCapture)
+	}
+}
