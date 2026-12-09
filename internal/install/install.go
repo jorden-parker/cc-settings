@@ -1,0 +1,231 @@
+package install
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+type Environment struct {
+	Home                string
+	PathEntries         []string
+	Shell               string
+	OperatingSystem     string
+	GoBinDirectories    []string
+	FishConfigDirectory string
+	ZshDirectory        string
+	Writable            func(directory string) bool
+}
+
+type ProfileChange struct {
+	File string
+	Line string
+}
+
+func Detect() Environment {
+	home, _ := os.UserHomeDir()
+	environment := Environment{
+		Home:            home,
+		PathEntries:     filepath.SplitList(os.Getenv("PATH")),
+		Shell:           os.Getenv("SHELL"),
+		OperatingSystem: runtime.GOOS,
+		ZshDirectory:    os.Getenv("ZDOTDIR"),
+		Writable:        canCreateFilesIn,
+	}
+	if environment.ZshDirectory == "" {
+		environment.ZshDirectory = home
+	}
+	configHome := os.Getenv("XDG_CONFIG_HOME")
+	if configHome == "" {
+		configHome = filepath.Join(home, ".config")
+	}
+	environment.FishConfigDirectory = filepath.Join(configHome, "fish")
+	if goBin := os.Getenv("GOBIN"); goBin != "" {
+		environment.GoBinDirectories = append(environment.GoBinDirectories, goBin)
+	}
+	if goPath := filepath.SplitList(os.Getenv("GOPATH")); len(goPath) > 0 && goPath[0] != "" {
+		environment.GoBinDirectories = append(environment.GoBinDirectories, filepath.Join(goPath[0], "bin"))
+	}
+	environment.GoBinDirectories = append(environment.GoBinDirectories, filepath.Join(home, "go", "bin"))
+	return environment
+}
+
+func canCreateFilesIn(directory string) bool {
+	probe, err := os.CreateTemp(directory, ".cc-settings-probe-*")
+	if err != nil {
+		return false
+	}
+	probe.Close()
+	os.Remove(probe.Name())
+	return true
+}
+
+func OnPath(environment Environment, directory string) bool {
+	wanted := filepath.Clean(directory)
+	for _, entry := range environment.PathEntries {
+		if entry != "" && filepath.Clean(entry) == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func ChooseDirectory(environment Environment) (string, bool) {
+	fallback := filepath.Join(environment.Home, ".local", "bin")
+	candidates := []string{fallback, filepath.Join(environment.Home, "bin"), filepath.Join(environment.Home, ".bin")}
+	candidates = append(candidates, environment.GoBinDirectories...)
+	candidates = append(candidates, "/usr/local/bin")
+	for _, candidate := range candidates {
+		if OnPath(environment, candidate) && environment.Writable(candidate) {
+			return filepath.Clean(candidate), true
+		}
+	}
+	return fallback, false
+}
+
+func FirstOnPath(environment Environment, name string) string {
+	for _, entry := range environment.PathEntries {
+		if entry == "" {
+			continue
+		}
+		candidate := filepath.Join(entry, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func CopyExecutable(source, directory, name string) (string, bool, error) {
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		return "", false, err
+	}
+	target := filepath.Join(directory, name)
+	sourceInfo, err := os.Stat(source)
+	if err != nil {
+		return "", false, err
+	}
+	if targetInfo, err := os.Stat(target); err == nil && os.SameFile(sourceInfo, targetInfo) {
+		return target, false, nil
+	}
+	input, err := os.Open(source)
+	if err != nil {
+		return "", false, err
+	}
+	defer input.Close()
+	temporary, err := os.CreateTemp(directory, ".cc-settings-*")
+	if err != nil {
+		return "", false, err
+	}
+	abandon := func(cause error) (string, bool, error) {
+		temporary.Close()
+		os.Remove(temporary.Name())
+		return "", false, cause
+	}
+	if _, err := io.Copy(temporary, input); err != nil {
+		return abandon(err)
+	}
+	if err := temporary.Chmod(0o755); err != nil {
+		return abandon(err)
+	}
+	if err := temporary.Close(); err != nil {
+		return abandon(err)
+	}
+	if err := os.Rename(temporary.Name(), target); err != nil {
+		return abandon(err)
+	}
+	return target, true, nil
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func directoryExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func shellQuoted(path string) string {
+	if strings.ContainsAny(path, " \t'\"$") {
+		return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	}
+	return path
+}
+
+func appendLineOnce(file, mustContain, line string) (bool, error) {
+	existing, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if strings.Contains(string(existing), mustContain) {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return false, err
+	}
+	content := string(existing)
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	content += line + "\n"
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(file); err == nil {
+		mode = info.Mode().Perm()
+	}
+	return true, os.WriteFile(file, []byte(content), mode)
+}
+
+func AddToPath(environment Environment, directory string) ([]ProfileChange, error) {
+	shell := filepath.Base(environment.Shell)
+	var changes []ProfileChange
+	record := func(file, line string, changed bool, err error) error {
+		if err != nil {
+			return err
+		}
+		if changed {
+			changes = append(changes, ProfileChange{File: file, Line: line})
+		}
+		return nil
+	}
+	if shell == "fish" || directoryExists(environment.FishConfigDirectory) {
+		file := filepath.Join(environment.FishConfigDirectory, "conf.d", "cc-settings.fish")
+		line := "fish_add_path -g " + shellQuoted(directory)
+		changed, err := appendLineOnce(file, directory, line)
+		if err := record(file, line, changed, err); err != nil {
+			return changes, err
+		}
+	}
+	exportLine := `export PATH="` + directory + `:$PATH"`
+	zshFile := filepath.Join(environment.ZshDirectory, ".zshrc")
+	if shell == "zsh" || fileExists(zshFile) {
+		changed, err := appendLineOnce(zshFile, directory, exportLine)
+		if err := record(zshFile, exportLine, changed, err); err != nil {
+			return changes, err
+		}
+	}
+	bashFile := ""
+	for _, name := range []string{".bashrc", ".bash_profile", ".profile"} {
+		if candidate := filepath.Join(environment.Home, name); fileExists(candidate) {
+			bashFile = candidate
+			break
+		}
+	}
+	if bashFile == "" && shell == "bash" {
+		bashFile = filepath.Join(environment.Home, ".bashrc")
+		if environment.OperatingSystem == "darwin" {
+			bashFile = filepath.Join(environment.Home, ".bash_profile")
+		}
+	}
+	if bashFile != "" {
+		changed, err := appendLineOnce(bashFile, directory, exportLine)
+		if err := record(bashFile, exportLine, changed, err); err != nil {
+			return changes, err
+		}
+	}
+	return changes, nil
+}

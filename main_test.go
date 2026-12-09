@@ -109,3 +109,46 @@ func TestVersionAndUnknownCommand(t *testing.T) {
 		t.Fatalf("unknown command should exit 2, got %d", status)
 	}
 }
+
+func TestInstallCommandCopiesTheBinaryIntoAFolderOnPath(t *testing.T) {
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory)
+	var output, errorOutput bytes.Buffer
+	if status := run([]string{"install", "--dir", directory}, strings.NewReader(""), &output, &errorOutput); status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput.String())
+	}
+	installed, err := os.Stat(filepath.Join(directory, installedName()))
+	if err != nil || installed.Size() == 0 {
+		t.Fatalf("binary not installed: %v", err)
+	}
+	if !strings.Contains(output.String(), "already on your PATH") {
+		t.Fatalf("output %q", output.String())
+	}
+}
+
+func TestInstallCommandAddsTheFolderToPathWhenItIsNotThere(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", "/bin/zsh")
+	t.Setenv("ZDOTDIR", "")
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	t.Setenv("PATH", "/usr/bin")
+	directory := filepath.Join(home, "tools")
+	var output, errorOutput bytes.Buffer
+	if status := run([]string{"install", "--dir", directory}, strings.NewReader(""), &output, &errorOutput); status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput.String())
+	}
+	zshrc, err := os.ReadFile(filepath.Join(home, ".zshrc"))
+	if err != nil || !strings.Contains(string(zshrc), directory) {
+		t.Fatalf("zshrc %q err %v", zshrc, err)
+	}
+	if !strings.Contains(output.String(), ".zshrc") || !strings.Contains(output.String(), "new terminal") {
+		t.Fatalf("output %q", output.String())
+	}
+}

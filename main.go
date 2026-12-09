@@ -14,6 +14,7 @@ Usage:
   cc-settings [--project <dir>]   open the settings editor for the current project
   cc-settings statusline          render the status line (Claude Code runs this)
   cc-settings update              refresh the list of known settings from the official docs
+  cc-settings install             copy this binary into a folder on your PATH
   cc-settings version             print the version
 `
 
@@ -27,6 +28,8 @@ func run(arguments []string, input io.Reader, output, errorOutput io.Writer) int
 		command = arguments[0]
 	}
 	switch command {
+	case "install":
+		return runInstall(arguments[1:], output, errorOutput)
 	case "statusline":
 		return runStatusline(arguments[1:], input, output, errorOutput)
 	case "update":
