@@ -14,15 +14,52 @@ This builds the program and copies it into a personal bin folder that is already
 
 If none of those is on your `PATH`, it installs to `~/.local/bin` and adds that folder to `PATH` for the shells you use: a `conf.d/cc-settings.fish` file for fish, and one `export PATH` line in `.zshrc` and in your bash profile. It prints every file it changes.
 
-From a checkout, `go run . install` does the same. `--dir <folder>` chooses the folder yourself. Run the same command again to upgrade.
+It also sets up tab completion for the shells you use (see [Shell completions](#shell-completions)); `--no-completions` skips that. `--dir <folder>` chooses the folder yourself. From a checkout, `go run . install` does the same.
+
+### Upgrade
+
+```sh
+cc-settings update
+```
+
+This checks the latest commit on GitHub. If the installed copy is older, it rebuilds from source over it (which needs the Go toolchain) and refreshes the completion scripts. It then refreshes the settings catalog. `--app` does only the upgrade and `--catalog` only the catalog.
+
+### Uninstall
+
+```sh
+cc-settings uninstall
+```
+
+After asking for confirmation (`--yes` skips the question), this removes:
+
+- the `cc-settings` binary, wherever it is on your `PATH`
+- the completion scripts, and the lines the installer added to shell profiles. Those lines end in `# added by cc-settings`, and nothing else in a profile is touched.
+- the cache in `~/.cache/cc-settings`
+- a `statusLine` setting that runs `cc-settings statusline`, in your user settings and in the current project's settings, so Claude Code is not left calling a missing command. A status line that runs another program is left alone.
+
+Your status line layout in `~/.config/cc-settings` is kept unless you pass `--purge`.
+
+### Shell completions
+
+`cc-settings install` writes a completion script for each shell it finds in use:
+
+| Shell | Script | Loaded by |
+| :- | :- | :- |
+| fish | `~/.config/fish/completions/cc-settings.fish` | fish itself |
+| zsh | `~/.local/share/cc-settings/completion.zsh` | one line added to `.zshrc` |
+| bash | `~/.local/share/bash-completion/completions/cc-settings` | the [bash-completion](https://github.com/scop/bash-completion) package |
+
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honoured. To set completions up yourself, `cc-settings completion <bash|zsh|fish>` prints the script; without the bash-completion package, add `source <(cc-settings completion bash)` to your bash profile.
 
 ## Use
 
 ```sh
 cc-settings                    # edit settings for the current directory's project
 cc-settings --project ~/code/app
-cc-settings update             # refresh the list of known settings from the official docs
-cc-settings install            # copy this binary into a folder on your PATH
+cc-settings update             # upgrade cc-settings and refresh the list of known settings
+cc-settings uninstall          # remove cc-settings and everything it set up
+cc-settings completion fish    # print a completion script (bash, zsh or fish)
+cc-settings help               # every command and flag
 ```
 
 ### What it edits
@@ -116,7 +153,7 @@ The layout is stored in `~/.config/cc-settings/statusline.json` (`XDG_CONFIG_HOM
 
 The binary ships a catalog of every documented setting and environment variable: key, section, type, allowed values, default and the files it may go in. It is built from the official [settings reference](https://code.claude.com/docs/en/settings-reference) and [environment variables](https://code.claude.com/docs/en/env-vars) pages, supplemented by the [SchemaStore schema](https://json.schemastore.org/claude-code-settings.json) for keys the docs do not list.
 
-`cc-settings update`, or `U` inside the editor, downloads those three sources again, reports keys that were added or removed, and stores the result with full descriptions and examples in `~/.cache/cc-settings/catalog.json`. The newer of the built-in and the downloaded catalog is used. Nothing is fetched unless you ask.
+`cc-settings update --catalog`, or `U` inside the editor, downloads those three sources again, reports keys that were added or removed, and stores the result with full descriptions and examples in `~/.cache/cc-settings/catalog.json`. The newer of the built-in and the downloaded catalog is used. A plain `cc-settings update` does this too, after upgrading the program. Nothing is fetched unless you ask.
 
 ## Development
 
@@ -140,9 +177,16 @@ Layout:
 | `internal/settings` | settings files per scope, pending changes, saving |
 | `internal/statusline` | payload, segments, rendering, preview data sources |
 | `internal/tui` | the Bubble Tea program |
+| `internal/completion` | bash, zsh and fish completion scripts from one command table |
+| `internal/install` | choosing a bin folder, shell profiles, completion files, and undoing all of it |
+| `internal/selfupdate` | finding the latest commit and rebuilding over the installed copy |
+| `internal/appdir` | the config and cache folders |
+
+Commands and their flags are declared once, in `commands()` in `main.go` and the flag sets beside each command. The help text and all three completion scripts are generated from that, so a new flag shows up in each without further work.
 
 ## Limits
 
 - Managed settings and `~/.claude.json` keys are read-only.
+- There are no prebuilt binaries: installing and upgrading build from source with Go.
 - Developed and tested on macOS. Linux should behave the same; Windows is untested.
 - The catalog depends on the layout of the docs pages. If the key index disappears from the reference page, `update` reports an error and the previous catalog stays in use; smaller layout changes can make it classify a key's type less precisely, and `e` (raw JSON) still edits any key.

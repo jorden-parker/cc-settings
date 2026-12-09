@@ -33,18 +33,27 @@ func refreshCatalog() (catalog.Catalog, []string, error) {
 	return refreshed, warnings, nil
 }
 
+type editorOptions struct {
+	project string
+}
+
+func editorFlagSet(options *editorOptions) *flag.FlagSet {
+	flags := flag.NewFlagSet(programName, flag.ContinueOnError)
+	flags.StringVar(&options.project, "project", ".", "project directory whose .claude settings to edit")
+	return flags
+}
+
 func runEditor(arguments []string, errorOutput io.Writer) int {
-	flags := flag.NewFlagSet("cc-settings", flag.ContinueOnError)
-	flags.SetOutput(errorOutput)
-	project := flags.String("project", ".", "project directory whose .claude settings to edit")
-	if err := flags.Parse(arguments); err != nil {
-		return 2
+	options := editorOptions{}
+	flags := editorFlagSet(&options)
+	if status, parsed := parseFlags(flags, arguments, errorOutput); !parsed {
+		return status
 	}
 	if flags.NArg() > 0 {
-		fmt.Fprintf(errorOutput, "unknown command %q\n\n%s", flags.Arg(0), usage)
+		fmt.Fprintf(errorOutput, "unknown command %q\n\n%s", flags.Arg(0), usageText())
 		return 2
 	}
-	environment := settings.DetectEnvironment(*project)
+	environment := settings.DetectEnvironment(options.project)
 	configDirectory := environment.ConfigDirectory
 	if configDirectory == "" {
 		configDirectory = filepath.Join(environment.Home, ".claude")

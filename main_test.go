@@ -111,11 +111,7 @@ func TestVersionAndUnknownCommand(t *testing.T) {
 }
 
 func TestInstallCommandCopiesTheBinaryIntoAFolderOnPath(t *testing.T) {
-	directory, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", directory)
+	directory := isolateHome(t, "/bin/zsh").binFolder
 	var output, errorOutput bytes.Buffer
 	if status := run([]string{"install", "--dir", directory}, strings.NewReader(""), &output, &errorOutput); status != 0 {
 		t.Fatalf("exit %d: %s", status, errorOutput.String())
@@ -130,14 +126,7 @@ func TestInstallCommandCopiesTheBinaryIntoAFolderOnPath(t *testing.T) {
 }
 
 func TestInstallCommandAddsTheFolderToPathWhenItIsNotThere(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("SHELL", "/bin/zsh")
-	t.Setenv("ZDOTDIR", "")
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
+	home := isolateHome(t, "/bin/zsh").home
 	t.Setenv("PATH", "/usr/bin")
 	directory := filepath.Join(home, "tools")
 	var output, errorOutput bytes.Buffer

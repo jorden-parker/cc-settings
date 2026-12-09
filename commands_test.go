@@ -1,0 +1,266 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jorden-parker/cc-settings/internal/statusline"
+)
+
+type isolatedHome struct {
+	home       string
+	binFolder  string
+	claudeDir  string
+	configHome string
+	cacheHome  string
+	dataHome   string
+	projectDir string
+}
+
+func isolateHome(t *testing.T, loginShell string) isolatedHome {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	isolated := isolatedHome{
+		home:       filepath.Join(root, "home"),
+		binFolder:  filepath.Join(root, "home", "bin"),
+		claudeDir:  filepath.Join(root, "home", ".claude"),
+		configHome: filepath.Join(root, "home", ".config"),
+		cacheHome:  filepath.Join(root, "home", ".cache"),
+		dataHome:   filepath.Join(root, "home", ".local", "share"),
+		projectDir: filepath.Join(root, "project"),
+	}
+	for _, directory := range []string{isolated.binFolder, isolated.claudeDir, isolated.projectDir} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", isolated.home)
+	t.Setenv("SHELL", loginShell)
+	t.Setenv("ZDOTDIR", "")
+	t.Setenv("GOBIN", "")
+	t.Setenv("GOPATH", filepath.Join(isolated.home, "go"))
+	t.Setenv("XDG_CONFIG_HOME", isolated.configHome)
+	t.Setenv("XDG_CACHE_HOME", isolated.cacheHome)
+	t.Setenv("XDG_DATA_HOME", isolated.dataHome)
+	t.Setenv("CLAUDE_CONFIG_DIR", isolated.claudeDir)
+	t.Setenv("PATH", isolated.binFolder)
+	t.Chdir(isolated.projectDir)
+	return isolated
+}
+
+func runCommand(t *testing.T, input string, arguments ...string) (status int, output, errorOutput string) {
+	t.Helper()
+	var standard, failure bytes.Buffer
+	status = run(arguments, strings.NewReader(input), &standard, &failure)
+	return status, standard.String(), failure.String()
+}
+
+func mustExist(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatalf("%s should exist: %v", path, err)
+	}
+}
+
+func mustBeGone(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("%s should be gone (err %v)", path, err)
+	}
+}
+
+func TestHelpListsEveryCommand(t *testing.T) {
+	status, output, _ := runCommand(t, "", "help")
+	if status != 0 {
+		t.Fatalf("exit %d", status)
+	}
+	for _, name := range []string{"--project", "install", "update", "uninstall", "completion", "statusline", "version"} {
+		if !strings.Contains(output, "cc-settings "+name) && !strings.Contains(output, "["+name) {
+			t.Errorf("help lacks %q:\n%s", name, output)
+		}
+	}
+}
+
+func TestCompletionCommandPrintsAScriptForTheNamedShell(t *testing.T) {
+	status, output, _ := runCommand(t, "", "completion", "fish")
+	if status != 0 {
+		t.Fatalf("exit %d", status)
+	}
+	for _, expected := range []string{"complete -c cc-settings", "uninstall", "update", "completion", "statusline", "-l project", "-l dir", "-l no-completions", "-l yes", "-l purge", "-l app", "-l catalog", "-l padding", "-l config"} {
+		if !strings.Contains(output, expected) {
+			t.Errorf("fish script lacks %q", expected)
+		}
+	}
+	if strings.Contains(output, "embedded-output") {
+		t.Error("the maintainer-only flag should not be offered")
+	}
+}
+
+func TestCompletionCommandDefaultsToTheLoginShell(t *testing.T) {
+	t.Setenv("SHELL", "/bin/zsh")
+	status, output, _ := runCommand(t, "", "completion")
+	if status != 0 || !strings.Contains(output, "#compdef cc-settings") {
+		t.Fatalf("exit %d output %q", status, output)
+	}
+}
+
+func TestCompletionCommandRejectsAnUnsupportedShell(t *testing.T) {
+	status, output, errorOutput := runCommand(t, "", "completion", "powershell")
+	if status != 2 || output != "" || !strings.Contains(errorOutput, "bash, zsh, fish") {
+		t.Fatalf("exit %d output %q error %q", status, output, errorOutput)
+	}
+}
+
+func TestInstallSetsUpCompletionsForTheShellInUse(t *testing.T) {
+	isolated := isolateHome(t, "/bin/zsh")
+	status, output, errorOutput := runCommand(t, "", "install", "--dir", isolated.binFolder)
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput)
+	}
+	scriptFile := filepath.Join(isolated.dataHome, "cc-settings", "completion.zsh")
+	script, err := os.ReadFile(scriptFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, printed, _ := runCommand(t, "", "completion", "zsh")
+	if string(script) != printed {
+		t.Fatal("the installed script should be what `completion zsh` prints")
+	}
+	zshrc, _ := os.ReadFile(filepath.Join(isolated.home, ".zshrc"))
+	if !strings.Contains(string(zshrc), scriptFile) {
+		t.Fatalf("zshrc does not load the script:\n%s", zshrc)
+	}
+	if !strings.Contains(output, scriptFile) || !strings.Contains(output, ".zshrc") {
+		t.Fatalf("the output should name every file it wrote:\n%s", output)
+	}
+}
+
+func TestInstallCanSkipCompletions(t *testing.T) {
+	isolated := isolateHome(t, "/bin/zsh")
+	status, _, errorOutput := runCommand(t, "", "install", "--dir", isolated.binFolder, "--no-completions")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput)
+	}
+	mustExist(t, filepath.Join(isolated.binFolder, installedName()))
+	mustBeGone(t, filepath.Join(isolated.dataHome, "cc-settings"))
+	mustBeGone(t, filepath.Join(isolated.home, ".zshrc"))
+}
+
+func installEverything(t *testing.T) (isolated isolatedHome, binary, userSettings, layout string) {
+	t.Helper()
+	isolated = isolateHome(t, "/bin/zsh")
+	if status, _, errorOutput := runCommand(t, "", "install", "--dir", isolated.binFolder); status != 0 {
+		t.Fatalf("install exit %d: %s", status, errorOutput)
+	}
+	binary = filepath.Join(isolated.binFolder, installedName())
+	userSettings = filepath.Join(isolated.claudeDir, "settings.json")
+	content := "{\n  \"model\": \"opus\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"" + binary + " statusline --padding 1\",\n    \"padding\": 1\n  }\n}\n"
+	if err := os.WriteFile(userSettings, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	layout = filepath.Join(isolated.configHome, "cc-settings", "statusline.json")
+	if err := statusline.SaveConfig(layout, statusline.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	statusline.Capture(statusline.DefaultCapturePath(), []byte(`{"model":{"display_name":"Opus"}}`))
+	mustExist(t, filepath.Join(isolated.cacheHome, "cc-settings"))
+	return isolated, binary, userSettings, layout
+}
+
+func TestUninstallRemovesEverythingTheInstallerAndBuilderSetUp(t *testing.T) {
+	isolated, binary, userSettings, layout := installEverything(t)
+	status, output, errorOutput := runCommand(t, "", "uninstall", "--yes")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput)
+	}
+	mustBeGone(t, binary)
+	mustBeGone(t, filepath.Join(isolated.dataHome, "cc-settings"))
+	mustBeGone(t, filepath.Join(isolated.cacheHome, "cc-settings"))
+	mustBeGone(t, filepath.Join(isolated.home, ".zshrc"))
+	settingsAfter, err := os.ReadFile(userSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(settingsAfter) != "{\n  \"model\": \"opus\"\n}\n" {
+		t.Fatalf("only statusLine should be removed from the settings, got:\n%s", settingsAfter)
+	}
+	mustExist(t, layout)
+	for _, mentioned := range []string{binary, userSettings, filepath.Join(isolated.cacheHome, "cc-settings"), "--purge"} {
+		if !strings.Contains(output, mentioned) {
+			t.Errorf("output should mention %s:\n%s", mentioned, output)
+		}
+	}
+}
+
+func TestUninstallPurgeAlsoRemovesTheSavedLayout(t *testing.T) {
+	isolated, _, _, _ := installEverything(t)
+	if status, _, errorOutput := runCommand(t, "", "uninstall", "--yes", "--purge"); status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput)
+	}
+	mustBeGone(t, filepath.Join(isolated.configHome, "cc-settings"))
+}
+
+func TestUninstallAsksFirstAndStopsWhenDeclined(t *testing.T) {
+	isolated, binary, userSettings, _ := installEverything(t)
+	before, _ := os.ReadFile(userSettings)
+	status, output, _ := runCommand(t, "n\n", "uninstall")
+	if status != 1 || !strings.Contains(output, "[y/N]") {
+		t.Fatalf("exit %d output %q", status, output)
+	}
+	mustExist(t, binary)
+	mustExist(t, filepath.Join(isolated.dataHome, "cc-settings", "completion.zsh"))
+	if after, _ := os.ReadFile(userSettings); string(after) != string(before) {
+		t.Fatal("settings were changed although the answer was no")
+	}
+	if status, _, errorOutput := runCommand(t, "y\n", "uninstall"); status != 0 {
+		t.Fatalf("answering y should uninstall, exit %d: %s", status, errorOutput)
+	}
+	mustBeGone(t, binary)
+}
+
+func TestUninstallLeavesAStatusLineThatRunsAnotherProgram(t *testing.T) {
+	_, _, userSettings, _ := installEverything(t)
+	foreign := "{\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/statusline.sh\"\n  }\n}\n"
+	os.WriteFile(userSettings, []byte(foreign), 0o644)
+	if status, _, errorOutput := runCommand(t, "", "uninstall", "--yes"); status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput)
+	}
+	if after, _ := os.ReadFile(userSettings); string(after) != foreign {
+		t.Fatalf("settings changed:\n%s", after)
+	}
+}
+
+func TestUninstallAlsoClearsTheStatusLineOfTheCurrentProject(t *testing.T) {
+	isolated, binary, _, _ := installEverything(t)
+	projectSettings := filepath.Join(isolated.projectDir, ".claude", "settings.json")
+	os.MkdirAll(filepath.Dir(projectSettings), 0o755)
+	os.WriteFile(projectSettings, []byte("{\"statusLine\":{\"type\":\"command\",\"command\":\""+binary+" statusline\"},\"env\":{\"A\":\"1\"}}\n"), 0o644)
+	if status, _, errorOutput := runCommand(t, "", "uninstall", "--yes"); status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput)
+	}
+	after, _ := os.ReadFile(projectSettings)
+	if strings.Contains(string(after), "statusLine") || !strings.Contains(string(after), `"A"`) {
+		t.Fatalf("project settings:\n%s", after)
+	}
+}
+
+func TestUpdateRejectsUnknownFlags(t *testing.T) {
+	if status, _, _ := runCommand(t, "", "update", "--everything"); status != 2 {
+		t.Fatalf("exit %d", status)
+	}
+}
+
+func TestVersionReportsTheCommitWhenItIsKnown(t *testing.T) {
+	if got := versionLine("0123456789abcdef"); got != "cc-settings "+version+" (0123456)" {
+		t.Fatalf("got %q", got)
+	}
+	if got := versionLine(""); got != "cc-settings "+version {
+		t.Fatalf("got %q", got)
+	}
+}

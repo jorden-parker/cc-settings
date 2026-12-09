@@ -10,13 +10,22 @@ import (
 	"github.com/jorden-parker/cc-settings/internal/statusline"
 )
 
-func runStatusline(arguments []string, input io.Reader, output, errorOutput io.Writer) int {
+type statuslineOptions struct {
+	configPath string
+	padding    int
+}
+
+func statuslineFlagSet(options *statuslineOptions) *flag.FlagSet {
 	flags := flag.NewFlagSet("statusline", flag.ContinueOnError)
-	flags.SetOutput(errorOutput)
-	configPath := flags.String("config", statusline.DefaultConfigPath(), "status line layout file")
-	padding := flags.Int("padding", 0, "the statusLine.padding value, used to fit the line to the terminal")
-	if err := flags.Parse(arguments); err != nil {
-		return 2
+	flags.StringVar(&options.configPath, "config", statusline.DefaultConfigPath(), "status line layout file")
+	flags.IntVar(&options.padding, "padding", 0, "the statusLine.padding value, used to fit the line to the terminal")
+	return flags
+}
+
+func runStatusline(arguments []string, input io.Reader, output, errorOutput io.Writer) int {
+	options := statuslineOptions{}
+	if status, parsed := parseFlags(statuslineFlagSet(&options), arguments, errorOutput); !parsed {
+		return status
 	}
 	raw, err := io.ReadAll(input)
 	if err != nil {
@@ -28,16 +37,16 @@ func runStatusline(arguments []string, input io.Reader, output, errorOutput io.W
 		fmt.Fprintln(errorOutput, "cc-settings statusline:", err)
 		return 1
 	}
-	config, _, err := statusline.LoadConfig(*configPath)
+	config, _, err := statusline.LoadConfig(options.configPath)
 	if err != nil {
-		fmt.Fprintf(errorOutput, "cc-settings statusline: %s is unreadable (%v); using the default layout\n", *configPath, err)
+		fmt.Fprintf(errorOutput, "cc-settings statusline: %s is unreadable (%v); using the default layout\n", options.configPath, err)
 	}
 	home, _ := os.UserHomeDir()
 	rendered := statusline.Render(config, payload, statusline.Environment{
 		Now:      time.Now(),
 		Home:     home,
 		Git:      statusline.QueryGit,
-		MaxWidth: statusline.MaxWidthFromColumns(os.Getenv("COLUMNS"), *padding),
+		MaxWidth: statusline.MaxWidthFromColumns(os.Getenv("COLUMNS"), options.padding),
 	})
 	fmt.Fprintln(output, rendered)
 	statusline.Capture(statusline.DefaultCapturePath(), raw)
