@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,29 +66,89 @@ func TestStatuslineCommandUsesTheDefaultLayoutWithoutAConfigFile(t *testing.T) {
 	}
 }
 
-func TestStatuslineCommandShowsThePonytailLevelOnceThePluginIsInstalled(t *testing.T) {
-	isolateApplicationDirectories(t)
-	renderedDefaultLayout := func() string {
-		var output, errorOutput bytes.Buffer
-		if status := run([]string{"statusline"}, bytes.NewReader(samplePayload(t)), &output, &errorOutput); status != 0 {
-			t.Fatalf("exit %d: %s", status, errorOutput.String())
-		}
-		return statusline.StripControlSequences(output.String())
+const levelFileOfTheSamplePayloadsProject = "ponytail-modes/5e46ed710cfa95e556afdc53a9e2ffe2b0301868bfbf3bc95aad2141a0e7088c"
+
+func samplePayloadOfASessionIn(t *testing.T, claudeConfigDirectory string) []byte {
+	t.Helper()
+	var payload map[string]any
+	if err := json.Unmarshal(samplePayload(t), &payload); err != nil {
+		t.Fatal(err)
 	}
-	if plain := renderedDefaultLayout(); strings.Contains(plain, "PONYTAIL") {
-		t.Fatalf("Ponytail is not installed, got %q", plain)
+	if claudeConfigDirectory == "" {
+		delete(payload, "transcript_path")
+	} else {
+		payload["transcript_path"] = filepath.Join(claudeConfigDirectory, "projects", "widget", "0f8c2a5e.jsonl")
 	}
-	claudeDirectory := os.Getenv("CLAUDE_CONFIG_DIR")
+	rewritten, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rewritten
+}
+
+func installPonytailIn(t *testing.T, claudeConfigDirectory, levelOfTheSampleProject string) {
+	t.Helper()
 	for _, folder := range []string{"plugins", "ponytail-modes"} {
-		if err := os.MkdirAll(filepath.Join(claudeDirectory, folder), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(claudeConfigDirectory, folder), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	levelFileOfThePayloadsProject := filepath.Join(claudeDirectory, "ponytail-modes", "5e46ed710cfa95e556afdc53a9e2ffe2b0301868bfbf3bc95aad2141a0e7088c")
-	os.WriteFile(filepath.Join(claudeDirectory, "plugins", "installed_plugins.json"), []byte(`{"plugins": {"ponytail@ponytail": [{}]}}`), 0o644)
-	os.WriteFile(levelFileOfThePayloadsProject, []byte("lite"), 0o644)
-	if plain := renderedDefaultLayout(); !strings.HasSuffix(plain, " │ [PONYTAIL:LITE]\n") {
+	os.WriteFile(filepath.Join(claudeConfigDirectory, "plugins", "installed_plugins.json"), []byte(`{"plugins": {"ponytail@ponytail": [{}]}}`), 0o644)
+	os.WriteFile(filepath.Join(claudeConfigDirectory, levelFileOfTheSamplePayloadsProject), []byte(levelOfTheSampleProject), 0o644)
+}
+
+func plainStatusline(t *testing.T, payload []byte, arguments ...string) string {
+	t.Helper()
+	var output, errorOutput bytes.Buffer
+	if status := run(append([]string{"statusline"}, arguments...), bytes.NewReader(payload), &output, &errorOutput); status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput.String())
+	}
+	return statusline.StripControlSequences(output.String())
+}
+
+func TestStatuslineCommandShowsThePonytailLevelOnceThePluginIsInstalled(t *testing.T) {
+	isolateApplicationDirectories(t)
+	claudeDirectory := os.Getenv("CLAUDE_CONFIG_DIR")
+	sessionWithoutATranscript := samplePayloadOfASessionIn(t, "")
+	if plain := plainStatusline(t, sessionWithoutATranscript); strings.Contains(plain, "PONYTAIL") {
+		t.Fatalf("Ponytail is not installed, got %q", plain)
+	}
+	mustBeGone(t, filepath.Join(claudeDirectory, ".ponytail-band"))
+	installPonytailIn(t, claudeDirectory, "lite")
+	if plain := plainStatusline(t, sessionWithoutATranscript); !strings.HasSuffix(plain, " │ [PONYTAIL:LITE]\n") {
 		t.Fatalf("got %q", plain)
+	}
+	if flag, _ := os.ReadFile(filepath.Join(claudeDirectory, ".ponytail-band")); string(flag) != "off" {
+		t.Fatalf("showing the level in the status line should hide Ponytail's band, its flag holds %q", flag)
+	}
+}
+
+func TestStatuslineCommandMovesPonytailForAConfigWithItsOwnHomeAndLayout(t *testing.T) {
+	isolateApplicationDirectories(t)
+	defaultClaudeDirectory := os.Getenv("CLAUDE_CONFIG_DIR")
+	installPonytailIn(t, defaultClaudeDirectory, "ultra")
+	os.WriteFile(filepath.Join(defaultClaudeDirectory, ".ponytail-band"), []byte("off"), 0o644)
+	locoClaudeHome := filepath.Join(t.TempDir(), "loco", "claude-code")
+	installPonytailIn(t, locoClaudeHome, "lite")
+	locoLayout := filepath.Join(t.TempDir(), "statuslines", "loco.json")
+	if err := statusline.SaveConfig(locoLayout, statusline.Config{Separator: " | ", Lines: [][]statusline.Segment{{{Kind: "model"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	locoSession := samplePayloadOfASessionIn(t, locoClaudeHome)
+	if plain := plainStatusline(t, locoSession, "--config", locoLayout); plain != "Opus 5.5 | [PONYTAIL:LITE]\n" {
+		t.Fatalf("the level of the session's own Claude home should join its own layout, got %q", plain)
+	}
+	if flag, _ := os.ReadFile(filepath.Join(locoClaudeHome, ".ponytail-band")); string(flag) != "off" {
+		t.Fatalf("the band should be hidden in the session's own Claude home, its flag holds %q", flag)
+	}
+	layout, _, _ := statusline.LoadConfig(locoLayout)
+	if len(layout.Lines[0]) != 2 || layout.Lines[0][1].Kind != "ponytail" {
+		t.Fatalf("the config's own layout should gain the segment, got %+v", layout)
+	}
+	layout.Lines[0] = layout.Lines[0][:1]
+	statusline.SaveConfig(locoLayout, layout)
+	if plain := plainStatusline(t, locoSession, "--config", locoLayout); plain != "Opus 5.5\n" {
+		t.Fatalf("a segment removed after the band was hidden should stay removed, got %q", plain)
 	}
 }
 

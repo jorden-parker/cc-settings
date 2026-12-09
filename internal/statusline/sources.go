@@ -228,8 +228,11 @@ func QueryGit(directory string) (GitStatus, bool) {
 	return parseGitStatus(string(output)), true
 }
 
-func PonytailIn(configDirectory string) func(projectDirectory string) (level string, isInstalled bool) {
-	return func(projectDirectory string) (string, bool) {
+func PonytailIn(fallbackConfigDirectory string) func(claudeConfigDirectory, projectDirectory string) (level string, isInstalled bool) {
+	return func(configDirectory, projectDirectory string) (string, bool) {
+		if configDirectory == "" {
+			configDirectory = fallbackConfigDirectory
+		}
 		listed, err := os.ReadFile(filepath.Join(configDirectory, "plugins", "installed_plugins.json"))
 		if err != nil {
 			return "", false

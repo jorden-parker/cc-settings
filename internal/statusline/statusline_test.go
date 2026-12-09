@@ -31,7 +31,7 @@ func plainEnvironment() Environment {
 		Git: func(directory string) (GitStatus, bool) {
 			return GitStatus{Branch: "main", Staged: 2, Modified: 1, Untracked: 3}, true
 		},
-		Ponytail: func(string) (string, bool) { return "ultra", true },
+		Ponytail: func(string, string) (string, bool) { return "ultra", true },
 	}
 }
 
@@ -148,9 +148,9 @@ func TestPonytailSegmentShowsOnlyWhileThePluginIsInstalledAndOn(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		environment := plainEnvironment()
-		environment.Ponytail = func(projectDirectory string) (string, bool) {
-			if projectDirectory != "/home/dev/code/widget" {
-				t.Errorf("asked about project %q", projectDirectory)
+		environment.Ponytail = func(claudeConfigDirectory, projectDirectory string) (string, bool) {
+			if claudeConfigDirectory != "/home/dev/.claude" || projectDirectory != "/home/dev/code/widget" {
+				t.Errorf("asked about project %q in %q", projectDirectory, claudeConfigDirectory)
 			}
 			return testCase.level, testCase.installed
 		}
@@ -199,13 +199,34 @@ func TestPonytailInReadsTheLevelPonytailKeepsForTheProject(t *testing.T) {
 		if testCase.sharedLevel != "" {
 			os.WriteFile(filepath.Join(configDirectory, ".ponytail-active"), []byte(testCase.sharedLevel), 0o644)
 		}
-		level, isInstalled := PonytailIn(configDirectory)(testCase.askedProject)
+		level, isInstalled := PonytailIn("/no/such/fallback")(configDirectory, testCase.askedProject)
 		if level != testCase.wantLevel || isInstalled != testCase.wantInstalled {
 			t.Errorf("%s: got %q %v, want %q %v", testCase.name, level, isInstalled, testCase.wantLevel, testCase.wantInstalled)
 		}
 	}
-	if level, isInstalled := PonytailIn(t.TempDir())(project); level != "" || isInstalled {
+	if level, isInstalled := PonytailIn("/no/such/fallback")(t.TempDir(), project); level != "" || isInstalled {
 		t.Errorf("no plugin list at all: got %q %v", level, isInstalled)
+	}
+	fallbackDirectory := t.TempDir()
+	os.MkdirAll(filepath.Join(fallbackDirectory, "plugins"), 0o755)
+	os.WriteFile(filepath.Join(fallbackDirectory, "plugins", "installed_plugins.json"), []byte(installed), 0o644)
+	os.WriteFile(filepath.Join(fallbackDirectory, ".ponytail-active"), []byte("lite"), 0o644)
+	if level, isInstalled := PonytailIn(fallbackDirectory)("", ""); level != "lite" || !isInstalled {
+		t.Errorf("a session whose config folder is unknown should use the fallback folder: got %q %v", level, isInstalled)
+	}
+}
+
+func TestPayloadNamesTheClaudeConfigFolderItsTranscriptLivesIn(t *testing.T) {
+	cases := map[string]string{
+		"/home/dev/.claude/projects/widget/0f8c2a5e.jsonl":                    "/home/dev/.claude",
+		"/home/dev/.config/loco/claude-code/projects/-src-app/1b2c3d4e.jsonl": "/home/dev/.config/loco/claude-code",
+		"/tmp/somewhere/else/session.jsonl":                                   "",
+		"":                                                                    "",
+	}
+	for transcriptPath, want := range cases {
+		if got := (Payload{TranscriptPath: transcriptPath}).ClaudeConfigDirectory(); got != want {
+			t.Errorf("%q: got %q want %q", transcriptPath, got, want)
+		}
 	}
 }
 

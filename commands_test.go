@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -156,6 +157,93 @@ func TestInstallCanSkipCompletions(t *testing.T) {
 	mustBeGone(t, filepath.Join(isolated.dataHome, "cc-settings"))
 	if zshrc, _ := os.ReadFile(filepath.Join(isolated.home, ".zshrc")); strings.Contains(string(zshrc), "completion.zsh") {
 		t.Fatalf("zshrc must not load completions:\n%s", zshrc)
+	}
+}
+
+func installWithPonytail(t *testing.T, isPonytailInstalled bool, bandFlag string, savedLayout *statusline.Config) (isolated isolatedHome, output, layoutPath string) {
+	t.Helper()
+	isolated = isolateHome(t, "/bin/zsh")
+	if isPonytailInstalled {
+		os.MkdirAll(filepath.Join(isolated.claudeDir, "plugins"), 0o755)
+		os.WriteFile(filepath.Join(isolated.claudeDir, "plugins", "installed_plugins.json"), []byte(`{"plugins": {"ponytail@ponytail": [{}]}}`), 0o644)
+	}
+	if bandFlag != "" {
+		os.WriteFile(filepath.Join(isolated.claudeDir, ".ponytail-band"), []byte(bandFlag), 0o644)
+	}
+	layoutPath = filepath.Join(isolated.configHome, "cc-settings", "statusline.json")
+	if savedLayout != nil {
+		if err := statusline.SaveConfig(layoutPath, *savedLayout); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, output, errorOutput := runCommand(t, "", "install", "--dir", isolated.binFolder, "--no-completions")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput)
+	}
+	return isolated, output, layoutPath
+}
+
+func kindsOfTheFirstLine(t *testing.T, layoutPath string) string {
+	t.Helper()
+	layout, _, err := statusline.LoadConfig(layoutPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, segment := range layout.Lines[0] {
+		kinds = append(kinds, segment.Kind)
+	}
+	return strings.Join(kinds, " ")
+}
+
+func TestInstallMovesPonytailFromItsBandToASavedStatusLineLayout(t *testing.T) {
+	modelAndCost := statusline.Config{Lines: [][]statusline.Segment{{{Kind: "model"}, {Kind: "cost"}}}}
+	isolated, output, layoutPath := installWithPonytail(t, true, "", &modelAndCost)
+	if flag, _ := os.ReadFile(filepath.Join(isolated.claudeDir, ".ponytail-band")); string(flag) != "off" {
+		t.Fatalf("Ponytail's band should be hidden, its flag holds %q", flag)
+	}
+	if kinds := kindsOfTheFirstLine(t, layoutPath); kinds != "model cost ponytail" {
+		t.Fatalf("the saved layout should end with the Ponytail segment, got %q", kinds)
+	}
+	if !strings.Contains(output, "/ponytail band on") {
+		t.Fatalf("the output should say what happened and how to undo it:\n%s", output)
+	}
+}
+
+func TestInstallHidesThePonytailBandAndKeepsTheDefaultLayoutUnsaved(t *testing.T) {
+	isolated, _, layoutPath := installWithPonytail(t, true, "", nil)
+	if flag, _ := os.ReadFile(filepath.Join(isolated.claudeDir, ".ponytail-band")); string(flag) != "off" {
+		t.Fatalf("Ponytail's band should be hidden, its flag holds %q", flag)
+	}
+	mustBeGone(t, layoutPath)
+}
+
+func TestInstallDoesNotAddThePonytailSegmentTwice(t *testing.T) {
+	withPonytail := statusline.Config{Lines: [][]statusline.Segment{{{Kind: "model"}}, {{Kind: "ponytail", Style: "level"}}}}
+	_, _, layoutPath := installWithPonytail(t, true, "", &withPonytail)
+	layout, _, _ := statusline.LoadConfig(layoutPath)
+	if !reflect.DeepEqual(layout, withPonytail) {
+		t.Fatalf("a layout that already shows Ponytail should be left as it is, got %+v", layout)
+	}
+}
+
+func TestInstallLeavesPonytailAloneOnceItsBandIsHidden(t *testing.T) {
+	modelOnly := statusline.Config{Lines: [][]statusline.Segment{{{Kind: "model"}}}}
+	_, output, layoutPath := installWithPonytail(t, true, "off\n", &modelOnly)
+	if kinds := kindsOfTheFirstLine(t, layoutPath); kinds != "model" {
+		t.Fatalf("a segment removed after the band was hidden should stay removed, got %q", kinds)
+	}
+	if strings.Contains(output, "/ponytail band on") {
+		t.Fatalf("nothing changed, so nothing should be reported:\n%s", output)
+	}
+}
+
+func TestInstallDoesNothingForPonytailWhenThePluginIsNotInstalled(t *testing.T) {
+	modelOnly := statusline.Config{Lines: [][]statusline.Segment{{{Kind: "model"}}}}
+	isolated, output, layoutPath := installWithPonytail(t, false, "", &modelOnly)
+	mustBeGone(t, filepath.Join(isolated.claudeDir, ".ponytail-band"))
+	if kinds := kindsOfTheFirstLine(t, layoutPath); kinds != "model" || strings.Contains(output, "/ponytail band on") {
+		t.Fatalf("got layout %q and output:\n%s", kinds, output)
 	}
 }
 

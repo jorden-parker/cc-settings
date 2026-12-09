@@ -23,7 +23,7 @@ type StatusLineOptions struct {
 	Home              string
 	Now               func() time.Time
 	Git               func(directory string) (statusline.GitStatus, bool)
-	Ponytail          func(projectDirectory string) (level string, isInstalled bool)
+	Ponytail          func(claudeConfigDirectory, projectDirectory string) (level string, isInstalled bool)
 }
 
 type Options struct {

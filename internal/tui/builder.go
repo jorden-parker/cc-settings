@@ -219,7 +219,7 @@ func exampleGit(string) (statusline.GitStatus, bool) {
 	return statusline.GitStatus{Branch: "main", Staged: 1, Modified: 2}, true
 }
 
-func examplePonytail(string) (string, bool) {
+func examplePonytail(string, string) (string, bool) {
 	return "full", true
 }
 
@@ -251,14 +251,14 @@ func (b *builder) environment(maxWidth int) statusline.Environment {
 			b.gitResults[directory] = result
 			return result.status, result.found
 		},
-		Ponytail: func(projectDirectory string) (string, bool) {
+		Ponytail: func(claudeConfigDirectory, projectDirectory string) (string, bool) {
 			if b.source == sourceExample {
-				return examplePonytail(projectDirectory)
+				return examplePonytail(claudeConfigDirectory, projectDirectory)
 			}
 			if b.options.Ponytail == nil {
 				return "", false
 			}
-			return b.options.Ponytail(projectDirectory)
+			return b.options.Ponytail(claudeConfigDirectory, projectDirectory)
 		},
 	}
 }

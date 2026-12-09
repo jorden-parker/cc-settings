@@ -610,14 +610,14 @@ var kindDefinitions = []kindDefinition{
 	},
 	{
 		info: KindInfo{Name: "ponytail", Title: "Ponytail level", AutoColor: true,
-			Source: "the level the Ponytail plugin keeps for workspace.project_dir in the Claude Code config folder (not part of Claude Code's data)",
+			Source: "the level the Ponytail plugin keeps for workspace.project_dir in the session's Claude Code config folder, found from transcript_path (not part of Claude Code's data)",
 			Absent: "Hidden when the Ponytail plugin is not installed or its level is off in this project.",
 			Styles: []StyleInfo{{"", "badge, as Ponytail's own status line draws it"}, {"level", "level name"}}},
 		render: func(r *renderer, style string) rendering {
 			if r.environment.Ponytail == nil {
 				return rendering{}
 			}
-			level, isInstalled := r.environment.Ponytail(r.payload.Workspace.ProjectDir)
+			level, isInstalled := r.environment.Ponytail(r.payload.ClaudeConfigDirectory(), r.payload.Workspace.ProjectDir)
 			if !isInstalled || level == "" || level == "off" {
 				return rendering{}
 			}

@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/jorden-parker/cc-settings/internal/install"
+	"github.com/jorden-parker/cc-settings/internal/statusline"
 )
 
 type installOptions struct {
@@ -39,6 +41,32 @@ func describeCompletionSetup(setup install.CompletionSetup) string {
 		description += " (loaded by the bash-completion package)"
 	}
 	return description
+}
+
+func movePonytailFromItsBandToTheStatusLine(claudeConfigDirectory, layoutPath string) (isMoved bool, err error) {
+	if _, isInstalled := statusline.PonytailIn(claudeConfigDirectory)("", ""); !isInstalled {
+		return false, nil
+	}
+	bandFlag := filepath.Join(claudeConfigDirectory, ".ponytail-band")
+	if current, _ := os.ReadFile(bandFlag); strings.TrimSpace(string(current)) == "off" {
+		return false, nil
+	}
+	if err := os.WriteFile(bandFlag, []byte("off"), 0o644); err != nil {
+		return false, err
+	}
+	layout, isSaved, err := statusline.LoadConfig(layoutPath)
+	if err != nil || !isSaved || len(layout.Lines) == 0 {
+		return true, nil
+	}
+	for _, line := range layout.Lines {
+		for _, segment := range line {
+			if segment.Kind == "ponytail" {
+				return true, nil
+			}
+		}
+	}
+	layout.Lines[0] = append(layout.Lines[0], statusline.Segment{Kind: "ponytail", Color: "auto"})
+	return true, statusline.SaveConfig(layoutPath, layout)
 }
 
 func runInstall(arguments []string, _ io.Reader, output, errorOutput io.Writer) int {
@@ -104,6 +132,13 @@ func runInstall(arguments []string, _ io.Reader, output, errorOutput io.Writer) 
 	}
 	if shellSetupChanged {
 		fmt.Fprintln(output, "Open a new terminal for the shell changes to take effect.")
+	}
+	isMoved, err := movePonytailFromItsBandToTheStatusLine(claudeConfigDirectory(), statusline.DefaultConfigPath())
+	if err != nil {
+		fmt.Fprintln(errorOutput, "warning: could not finish moving Ponytail to the status line:", err)
+	}
+	if isMoved {
+		fmt.Fprintln(output, "The Ponytail plugin is installed, so its band above the prompt is now hidden and the status line's Ponytail segment shows its level. `/ponytail band on` brings the band back.")
 	}
 	return 0
 }

@@ -23,6 +23,14 @@ func statuslineFlagSet(options *statuslineOptions) *flag.FlagSet {
 	return flags
 }
 
+func claudeConfigDirectory() string {
+	if configured := os.Getenv("CLAUDE_CONFIG_DIR"); configured != "" {
+		return configured
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude")
+}
+
 func runStatusline(arguments []string, input io.Reader, output, errorOutput io.Writer) int {
 	options := statuslineOptions{}
 	if status, parsed := parseFlags(statuslineFlagSet(&options), arguments, errorOutput); !parsed {
@@ -38,20 +46,21 @@ func runStatusline(arguments []string, input io.Reader, output, errorOutput io.W
 		fmt.Fprintln(errorOutput, "cc-settings statusline:", err)
 		return 1
 	}
+	sessionConfigDirectory := payload.ClaudeConfigDirectory()
+	if sessionConfigDirectory == "" {
+		sessionConfigDirectory = claudeConfigDirectory()
+	}
+	movePonytailFromItsBandToTheStatusLine(sessionConfigDirectory, options.configPath)
 	config, _, err := statusline.LoadConfig(options.configPath)
 	if err != nil {
 		fmt.Fprintf(errorOutput, "cc-settings statusline: %s is unreadable (%v); using the default layout\n", options.configPath, err)
 	}
 	home, _ := os.UserHomeDir()
-	claudeConfigDirectory := os.Getenv("CLAUDE_CONFIG_DIR")
-	if claudeConfigDirectory == "" {
-		claudeConfigDirectory = filepath.Join(home, ".claude")
-	}
 	rendered := statusline.Render(config, payload, statusline.Environment{
 		Now:      time.Now(),
 		Home:     home,
 		Git:      statusline.QueryGit,
-		Ponytail: statusline.PonytailIn(claudeConfigDirectory),
+		Ponytail: statusline.PonytailIn(claudeConfigDirectory()),
 		MaxWidth: statusline.MaxWidthFromColumns(os.Getenv("COLUMNS"), options.padding),
 	})
 	fmt.Fprintln(output, rendered)

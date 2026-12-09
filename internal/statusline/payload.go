@@ -3,6 +3,7 @@ package statusline
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 )
 
 type Payload struct {
@@ -138,6 +139,14 @@ func ParsePayload(data []byte) (Payload, error) {
 		return Payload{}, fmt.Errorf("status line input is not the JSON Claude Code sends: %w", err)
 	}
 	return payload, nil
+}
+
+func (p Payload) ClaudeConfigDirectory() string {
+	projectsDirectory := filepath.Dir(filepath.Dir(p.TranscriptPath))
+	if filepath.Base(projectsDirectory) != "projects" {
+		return ""
+	}
+	return filepath.Dir(projectsDirectory)
 }
 
 func (p Payload) currentDirectory() string {
