@@ -7,8 +7,10 @@ Built with [Bubble Tea v2](https://github.com/charmbracelet/bubbletea), [Bubbles
 ## Install
 
 ```sh
-go run github.com/jorden-parker/cc-settings@latest install
+env GOPROXY=direct go run github.com/jorden-parker/cc-settings@latest install
 ```
+
+Use this same command for a first install and to install again over an existing copy: it always builds the newest commit, replaces the binary and rewrites the completion scripts. `GOPROXY=direct` makes Go ask GitHub itself (which needs `git`). Without it, Go's download proxy can keep serving an older commit as `@latest` for a while after a push.
 
 This builds the program and copies it into a personal bin folder that is already on your `PATH`, so `cc-settings` works from any terminal straight away. It looks for `~/.local/bin`, `~/bin`, `~/.bin`, your Go bin folder and `/usr/local/bin`, in that order, and never writes into folders that belong to other tools, such as Homebrew's.
 
@@ -22,7 +24,7 @@ It also sets up tab completion for the shells you use (see [Shell completions](#
 cc-settings update
 ```
 
-This checks the latest commit on GitHub. If the installed copy is older, it rebuilds from source over it (which needs the Go toolchain) and refreshes the completion scripts. It then refreshes the settings catalog. `--app` does only the upgrade and `--catalog` only the catalog.
+This checks the latest commit on GitHub. If the installed copy is older, it rebuilds from source over it (which needs the Go toolchain) and refreshes the completion scripts. It leaves completions alone if none are installed; run the install command above to set them up. It then refreshes the settings catalog. `--app` does only the upgrade and `--catalog` only the catalog.
 
 ### Uninstall
 
