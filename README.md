@@ -7,10 +7,14 @@ Built with [Bubble Tea v2](https://github.com/charmbracelet/bubbletea), [Bubbles
 ## Install
 
 ```sh
-go install github.com/jorden-parker/cc-settings@latest
+go run github.com/jorden-parker/cc-settings@latest install
 ```
 
-The binary lands in `$(go env GOBIN)` or `$(go env GOPATH)/bin`. Put that folder on your `PATH`.
+This builds the program and copies it into a personal bin folder that is already on your `PATH`, so `cc-settings` works from any terminal straight away. It looks for `~/.local/bin`, `~/bin`, `~/.bin`, your Go bin folder and `/usr/local/bin`, in that order, and never writes into folders that belong to other tools, such as Homebrew's.
+
+If none of those is on your `PATH`, it installs to `~/.local/bin` and adds that folder to `PATH` for the shells you use: a `conf.d/cc-settings.fish` file for fish, and one `export PATH` line in `.zshrc` and in your bash profile. It prints every file it changes.
+
+From a checkout, `go run . install` does the same. `--dir <folder>` chooses the folder yourself. Run the same command again to upgrade.
 
 ## Use
 
@@ -18,6 +22,7 @@ The binary lands in `$(go env GOBIN)` or `$(go env GOPATH)/bin`. Put that folder
 cc-settings                    # edit settings for the current directory's project
 cc-settings --project ~/code/app
 cc-settings update             # refresh the list of known settings from the official docs
+cc-settings install            # copy this binary into a folder on your PATH
 ```
 
 ### What it edits
