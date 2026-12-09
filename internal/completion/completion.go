@@ -15,9 +15,10 @@ const (
 )
 
 type Flag struct {
-	Name     string
-	Summary  string
-	Argument ArgumentKind
+	Name       string
+	Summary    string
+	Argument   ArgumentKind
+	Repeatable bool
 }
 
 type Command struct {
@@ -147,15 +148,19 @@ func zshDescription(text string) string {
 
 func zshFlagSpec(flag Flag) string {
 	summary := "[" + zshDescription(flag.Summary) + "]"
+	option := "--" + flag.Name
+	if flag.Repeatable {
+		option = "*" + option
+	}
 	switch flag.Argument {
 	case ArgumentValue:
-		return singleQuoted("--" + flag.Name + "=" + summary + ":value:")
+		return singleQuoted(option + "=" + summary + ":value:")
 	case ArgumentFile:
-		return singleQuoted("--" + flag.Name + "=" + summary + ":file:_files")
+		return singleQuoted(option + "=" + summary + ":file:_files")
 	case ArgumentDirectory:
-		return singleQuoted("--" + flag.Name + "=" + summary + ":directory:_files -/")
+		return singleQuoted(option + "=" + summary + ":directory:_files -/")
 	}
-	return singleQuoted("--" + flag.Name + summary)
+	return singleQuoted(option + summary)
 }
 
 func zshCommandArguments(command Command) []string {

@@ -1,17 +1,22 @@
 package completion
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func sampleSpec() Spec {
 	return Spec{
 		Program: "cc-settings",
-		Flags:   []Flag{{Name: "project", Summary: "project directory to edit", Argument: ArgumentDirectory}},
+		Flags: []Flag{
+			{Name: "file", Summary: "settings file to edit", Argument: ArgumentFile, Repeatable: true},
+			{Name: "project", Summary: "project directory to edit", Argument: ArgumentDirectory},
+		},
 		Commands: []Command{
 			{Name: "install", Summary: "copy this binary onto your PATH", Flags: []Flag{
 				{Name: "dir", Summary: "install into this folder", Argument: ArgumentDirectory},
@@ -160,5 +165,84 @@ func TestZshScriptRegistersItsFunction(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(output)); got != "_cc_settings" {
 		t.Fatalf("zsh did not register the completion function, got %q", got)
+	}
+}
+
+const zshTabPress = `zmodload zsh/zpty
+script=$1 line=$2 home=$3
+zpty session env HOME=$home ZDOTDIR=$home TERM=xterm zsh -f -i
+zpty -w session "autoload -Uz compinit && compinit -i -d $home/.zcompdump; source $script; report-completion() { zle complete-word; print -r -- \"<BUFFER>\$BUFFER</BUFFER>\" }; zle -N report-completion; bindkey '^I' report-completion; echo REA''DY"
+zpty -r -m session ready '*READY*' || exit 1
+zpty -w -n session "$line"$'\t'
+zpty -r -m session result '*</BUFFER>*' || exit 1
+result=${result##*<BUFFER>}
+print -r -- "${result%%</BUFFER>*}"
+zpty -d session
+`
+
+func zshLineAfterTab(t *testing.T, commandLine string) string {
+	t.Helper()
+	binary := shellBinary(t, "zsh")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, binary, "-f", "-c", zshTabPress, "zsh", writeScript(t, "zsh"), commandLine, t.TempDir()).CombinedOutput()
+	if err != nil {
+		t.Fatalf("pressing tab in zsh after %q: %v\n%s", commandLine, err, output)
+	}
+	return strings.TrimSpace(strings.ReplaceAll(string(output), "\r", ""))
+}
+
+func TestZshCompletesCommandsFlagsAndChoices(t *testing.T) {
+	for typed, want := range map[string]string{
+		"cc-settings comp":           "cc-settings completion",
+		"cc-settings --pro":          "cc-settings --project=",
+		"cc-settings install --no":   "cc-settings install --no-completions",
+		"cc-settings completion fi":  "cc-settings completion fish",
+		"cc-settings statusline --c": "cc-settings statusline --config=",
+	} {
+		if got := zshLineAfterTab(t, typed); got != want {
+			t.Errorf("%q: got %q, want %q", typed, got, want)
+		}
+	}
+}
+
+func TestRepeatableFlagsCanBeCompletedMoreThanOnce(t *testing.T) {
+	script, err := Script("zsh", sampleSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, `'*--file=[settings file to edit]:file:_files'`) {
+		t.Errorf("zsh must mark --file as repeatable:\n%s", script)
+	}
+	if strings.Contains(script, `'*--project=`) {
+		t.Error("zsh must offer --project only once")
+	}
+	folder := t.TempDir()
+	for _, name := range []string{"first.json", "second.json"} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := filepath.Join(folder, "first.json")
+	if got := bashCompletions(t, "cc-settings", "--file", first, "--file", filepath.Join(folder, "sec")); got != filepath.Join(folder, "second.json") {
+		t.Errorf("bash second --file: got %q", got)
+	}
+	if got := fishCompletions(t, "cc-settings --file "+first+" --file "+filepath.Join(folder, "sec")); got != filepath.Join(folder, "second.json") {
+		t.Errorf("fish second --file: got %q", got)
+	}
+	if got := fishCompletions(t, "cc-settings --file "+first+" comp"); got != "completion" {
+		t.Errorf("fish command after --file: got %q", got)
+	}
+	second := filepath.Join(folder, "second.json")
+	for typed, want := range map[string]string{
+		"cc-settings --file " + filepath.Join(folder, "fir"):                       "cc-settings --file " + first,
+		"cc-settings --file " + first + " --file " + filepath.Join(folder, "s"):    "cc-settings --file " + first + " --file " + second,
+		"cc-settings --file=" + filepath.Join(folder, "sec"):                       "cc-settings --file=" + second,
+		"cc-settings --file " + first + " comp":                                    "cc-settings --file " + first + " completion",
+		"cc-settings --project " + folder + " --project " + folder[:len(folder)-2]: "cc-settings --project " + folder + " --project " + folder[:len(folder)-2],
+	} {
+		if got := zshLineAfterTab(t, typed); got != want {
+			t.Errorf("zsh %q: got %q, want %q", typed, got, want)
+		}
 	}
 }
