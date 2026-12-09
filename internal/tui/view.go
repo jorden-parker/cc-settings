@@ -190,9 +190,23 @@ func (m *Model) mainLines(width, height int) []string {
 	lines := fitLines(m.listLines(width, listHeight), width, listHeight)
 	if detailHeight > 0 {
 		lines[listHeight-1] = styleDim.Render(strings.Repeat("─", width))
+		if room := detailHeight - 1; len(detail) > room {
+			detail = append(detail[:room-1:room-1], styleDim.Render(truncate("… more in the docs: "+m.docsURLForCurrentRow(), width)))
+		}
 		lines = append(lines, detail...)
 	}
 	return lines
+}
+
+func (m *Model) docsURLForCurrentRow() string {
+	current, ok := m.currentRow()
+	if ok && current.setting != nil && current.setting.Topic != catalog.SchemaOnlyTopic {
+		return current.setting.DocsURL()
+	}
+	if ok && current.envVar != nil {
+		return "https://code.claude.com/docs/en/env-vars"
+	}
+	return "https://code.claude.com/docs/en/settings-reference"
 }
 
 func displayValue(path []string, value any) string {
@@ -330,6 +344,9 @@ func (m *Model) detailLines(width int) []string {
 	if current.setting == nil || !current.setting.IsGlobalConfig() {
 		blocks = append(blocks, styleAccent.Render(wrap(m.whereSetLine(current), width)))
 	}
+	if current.setting != nil {
+		blocks = append(blocks, settingFacts(*current.setting, width)...)
+	}
 	description := current.summary
 	if current.setting != nil && current.setting.Description != "" {
 		description = current.setting.Description
@@ -340,8 +357,8 @@ func (m *Model) detailLines(width int) []string {
 	if description != "" {
 		blocks = append(blocks, wrap(description, width))
 	}
-	if current.setting != nil {
-		blocks = append(blocks, settingFacts(*current.setting, width)...)
+	if current.setting != nil && current.setting.Topic != catalog.SchemaOnlyTopic {
+		blocks = append(blocks, styleDim.Render(truncate(current.setting.DocsURL(), width)))
 	}
 	if m.catalog.IsSlim && (current.setting != nil || current.envVar != nil) {
 		blocks = append(blocks, styleDim.Render(wrap("Press U to download full descriptions and examples from the official docs.", width)))
@@ -374,9 +391,6 @@ func settingFacts(setting catalog.Setting, width int) []string {
 	}
 	if setting.Default != "" {
 		facts = append(facts, wrap("Default: "+setting.Default, width))
-	}
-	if setting.Topic != catalog.SchemaOnlyTopic {
-		facts = append(facts, styleDim.Render(truncate(setting.DocsURL(), width)))
 	}
 	return facts
 }
