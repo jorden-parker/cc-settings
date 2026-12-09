@@ -18,6 +18,8 @@ It then makes sure that folder is on `PATH` in every shell you use, not just the
 
 It also sets up tab completion for the shells you use (see [Shell completions](#shell-completions)); `--no-completions` skips that. `--dir <folder>` chooses the folder yourself. From a checkout, `go run . install` does the same.
 
+If the [Ponytail](https://github.com/DietrichGebert/ponytail) plugin is installed, cc-settings moves it from its band above the prompt into the status line. It hides the band (by writing `off` to `.ponytail-band` in the Claude Code config folder, as `/ponytail band off` does) and, if the status line layout in use is a saved one without a Ponytail segment, adds that segment to the end of its first line. `install` does this for `~/.claude` (or `CLAUDE_CONFIG_DIR`), so an upgrade is enough. `cc-settings statusline` does it each time it runs, for the config folder and the layout of the session it is drawing, so a tool that gives Claude Code its own home, and every file opened with `--file`, is covered the first time its status line is drawn. It acts only while the band is not already hidden, so a segment you remove later stays removed. `/ponytail band on` brings the band back until the next status line refresh.
+
 ### Upgrade
 
 ```sh
@@ -39,7 +41,7 @@ After asking for confirmation (`--yes` skips the question), this removes:
 - the cache in `~/.cache/cc-settings`
 - a `statusLine` setting that runs `cc-settings statusline`, in your user settings and in the current project's settings, so Claude Code is not left calling a missing command. A status line that runs another program is left alone.
 
-Your status line layouts in `~/.config/cc-settings` are kept unless you pass `--purge`. Uninstall does not know which files you edited with `--file`: before uninstalling, open each one and unset its `statusLine` (`x`), or that tool is left calling a missing command.
+Your status line layouts in `~/.config/cc-settings` are kept unless you pass `--purge`. Ponytail's band stays hidden after an uninstall; `/ponytail band on` shows it again. Uninstall does not know which files you edited with `--file`: before uninstalling, open each one and unset its `statusLine` (`x`), or that tool is left calling a missing command.
 
 ### Shell completions
 
@@ -220,7 +222,7 @@ Two details worth knowing:
 
 - `context_window.used_percentage` is the share of the auto-compact window, not of the model's full context window. The Context segment offers both, as "percent used" and "percent of the model's full window".
 - The Git segment is not part of Claude Code's data; it runs `git status` in the session's directory.
-- The Ponytail segment is not part of Claude Code's data either. It reads `plugins/installed_plugins.json` in the Claude Code config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) and the level Ponytail keeps there for the session's project, so two projects at different levels each show their own. It is the last segment of the default layout, so the badge appears once Ponytail is installed; a layout you have already saved needs the segment added in the builder.
+- The Ponytail segment is not part of Claude Code's data either. It reads `plugins/installed_plugins.json` and the level Ponytail keeps for the session's project, both in the session's own Claude Code config folder: the one its `transcript_path` lies in, else `CLAUDE_CONFIG_DIR`, else `~/.claude`. Two projects at different levels each show their own, and so does a tool that gives Claude Code a home of its own. It is the last segment of the default layout, so the badge appears once Ponytail is installed; a layout you have already saved needs the segment added in the builder.
 
 Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trailing segments, so nothing is cut off mid-value.
 
