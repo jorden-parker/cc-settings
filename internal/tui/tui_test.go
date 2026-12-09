@@ -133,6 +133,8 @@ func keyNamed(name string) tea.KeyPressMsg {
 		"ctrl+s":      {Code: 's', Mod: tea.ModCtrl},
 		"ctrl+f":      {Code: 'f', Mod: tea.ModCtrl},
 		"shift+right": {Code: tea.KeyRight, Mod: tea.ModShift},
+		"shift+up":    {Code: tea.KeyUp, Mod: tea.ModShift},
+		"shift+down":  {Code: tea.KeyDown, Mod: tea.ModShift},
 	}
 	if known, found := special[name]; found {
 		return known
@@ -594,6 +596,62 @@ func TestBuilderFallsBackToTranscriptThenToLabelledExampleValues(t *testing.T) {
 	press(bare.model, "b")
 	if view := screen(bare.model); !strings.Contains(view, "example values") {
 		t.Fatalf("without any real data the preview must be labelled as an example:\n%s", view)
+	}
+}
+
+func TestBuilderMovesASegmentBetweenLines(t *testing.T) {
+	f := startFixture(t, "")
+	press(f.model, "b")
+	b := f.model.builder
+	styled := statusline.Segment{Kind: "version", Color: "cyan", Bold: true, Prefix: "v"}
+	b.config.Lines = [][]statusline.Segment{{{Kind: "model"}, styled}, {{Kind: "directory"}}}
+	b.line, b.segment = 0, 1
+	b.dirty = false
+	kindsPerLine := func() string {
+		var lines []string
+		for _, line := range b.config.Lines {
+			var kinds []string
+			for _, segment := range line {
+				kinds = append(kinds, segment.Kind)
+			}
+			lines = append(lines, strings.Join(kinds, ","))
+		}
+		return strings.Join(lines, "|")
+	}
+
+	press(f.model, "shift+down")
+	if got := kindsPerLine(); got != "model|directory,version" {
+		t.Fatalf("shift+down should move the segment to the line below, keeping its position: %s", got)
+	}
+	if b.line != 1 || b.segment != 1 || *b.selected() != styled {
+		t.Fatalf("the moved segment should stay selected with its styling: line %d segment %d %+v", b.line, b.segment, b.selected())
+	}
+	if !b.dirty {
+		t.Fatal("moving a segment between lines should mark the layout unsaved")
+	}
+	press(f.model, "shift+down")
+	if got := kindsPerLine(); got != "model|directory,version" {
+		t.Fatalf("shift+down on the last line should change nothing: %s", got)
+	}
+
+	press(f.model, "left", "K")
+	if got := kindsPerLine(); got != "directory,model|version" {
+		t.Fatalf("K should move the segment to the line above, keeping its position: %s", got)
+	}
+	if b.line != 0 || b.segment != 0 {
+		t.Fatalf("the moved segment should stay selected: line %d segment %d", b.line, b.segment)
+	}
+	press(f.model, "shift+up")
+	if got := kindsPerLine(); got != "directory,model|version" {
+		t.Fatalf("shift+up on the first line should change nothing: %s", got)
+	}
+	press(f.model, "down", "J")
+	if got := kindsPerLine(); got != "directory,model|version" {
+		t.Fatalf("J on the last line should change nothing: %s", got)
+	}
+	press(f.model, "shift+up")
+	if got := kindsPerLine(); got != "version,directory,model|" {
+		t.Fatalf("shift+up should leave the emptied line in place: %s", got)
 	}
 }
 

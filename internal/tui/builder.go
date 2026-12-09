@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -317,6 +318,20 @@ func (b *builder) moveSelected(offset int) {
 	b.dirty = true
 }
 
+func (b *builder) moveSelectedToLine(offset int) {
+	target := b.line + offset
+	segment := b.selected()
+	if segment == nil || target < 0 || target >= len(b.config.Lines) {
+		return
+	}
+	moved := *segment
+	position := min(b.segment, len(b.config.Lines[target]))
+	b.config.Lines[b.line] = slices.Delete(b.currentLine(), b.segment, b.segment+1)
+	b.config.Lines[target] = slices.Insert(b.config.Lines[target], position, moved)
+	b.line, b.segment = target, position
+	b.dirty = true
+}
+
 func cycle(choices []string, current string) string {
 	for index, choice := range choices {
 		if choice == current {
@@ -461,6 +476,10 @@ func (b *builder) handleKey(m *Model, name string) tea.Cmd {
 		b.moveSelected(-1)
 	case "L", "shift+right":
 		b.moveSelected(1)
+	case "K", "shift+up":
+		b.moveSelectedToLine(-1)
+	case "J", "shift+down":
+		b.moveSelectedToLine(1)
 	case "n":
 		lines := append(b.config.Lines, nil)
 		copy(lines[b.line+2:], lines[b.line+1:])
@@ -661,7 +680,7 @@ func (b *builder) view(m *Model, width, height int) string {
 		lines = append(lines, styleDim.Render(truncate(fmt.Sprintf("  This layout belongs to %s alone. A uses it in all %d configs, after asking.", m.scope.Name(), len(configs)), width)))
 	}
 	keys := []string{
-		"←→ segment · ↑↓ line · a add · / search segments · d delete · shift+←→ move · n new line",
+		"←→ segment · ↑↓ line · a add · / search segments · d delete · shift+←→↑↓ move · n new line",
 		"enter choose style · s next style · c colour · B bold · p prefix · S separator · D data source · i install",
 	}
 	if len(lines)+len(keys)+1 <= height {
