@@ -1,0 +1,21 @@
+{
+  "cwd": "/home/dev/code/widget",
+  "session_id": "0f8c2a5e-1111-2222-3333-444455556666",
+  "transcript_path": "/home/dev/.claude/projects/widget/0f8c2a5e.jsonl",
+  "model": { "id": "claude-sonnet-5-5", "display_name": "Sonnet 5.5" },
+  "workspace": { "current_dir": "/home/dev/code/widget", "project_dir": "/home/dev/code/widget", "added_dirs": [] },
+  "version": "2.1.340",
+  "output_style": { "name": "default" },
+  "cost": { "total_cost_usd": 0, "total_duration_ms": 900, "total_api_duration_ms": 0, "total_lines_added": 0, "total_lines_removed": 0 },
+  "context_window": {
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "context_window_size": 1000000,
+    "used_percentage": null,
+    "remaining_percentage": null,
+    "current_usage": null
+  },
+  "exceeds_200k_tokens": false,
+  "fast_mode": false,
+  "thinking": { "enabled": false }
+}

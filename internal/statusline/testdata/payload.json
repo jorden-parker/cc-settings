@@ -1,0 +1,65 @@
+{
+  "cwd": "/home/dev/code/widget/api",
+  "session_id": "0f8c2a5e-1111-2222-3333-444455556666",
+  "session_name": "retry-logic",
+  "prompt_id": "550e8400-e29b-41d4-a716-446655440000",
+  "transcript_path": "/home/dev/.claude/projects/widget/0f8c2a5e.jsonl",
+  "model": { "id": "claude-opus-5-5", "display_name": "Opus 5.5" },
+  "workspace": {
+    "current_dir": "/home/dev/code/widget/api",
+    "project_dir": "/home/dev/code/widget",
+    "added_dirs": [],
+    "repo": { "host": "github.com", "owner": "acme", "name": "widget" }
+  },
+  "version": "2.1.340",
+  "output_style": { "name": "Explanatory" },
+  "cost": {
+    "total_cost_usd": 1.2345,
+    "total_duration_ms": 3725000,
+    "total_api_duration_ms": 125000,
+    "total_lines_added": 156,
+    "total_lines_removed": 23
+  },
+  "context_window": {
+    "total_input_tokens": 84000,
+    "total_output_tokens": 1200,
+    "context_window_size": 200000,
+    "used_percentage": 52,
+    "remaining_percentage": 48,
+    "current_usage": {
+      "input_tokens": 8500,
+      "output_tokens": 1200,
+      "cache_creation_input_tokens": 5000,
+      "cache_read_input_tokens": 70500
+    }
+  },
+  "exceeds_200k_tokens": false,
+  "prompt_cache": {
+    "warm": true,
+    "caching_observed": true,
+    "ttl": "1h",
+    "expires_at": 1800003600,
+    "requests": 14,
+    "misses": 2,
+    "expected_rebuilds": 1,
+    "hit_ratio": 0.91,
+    "cache_write_tokens": 352000,
+    "miss_recache_tokens": 310200,
+    "last_miss_at": 1800000000,
+    "last_miss_cause": { "causes": ["tools_changed"], "tools_added": 2, "tools_removed": 0 },
+    "miss_causes": { "tools_changed": 2 },
+    "recache_tokens_if_cold": 45000
+  },
+  "fast_mode": true,
+  "effort": { "level": "high" },
+  "thinking": { "enabled": true },
+  "rate_limits": {
+    "five_hour": { "used_percentage": 23.5, "resets_at": 1800007980 },
+    "seven_day": { "used_percentage": 91.2, "resets_at": 1800273600 },
+    "spend_limit": { "used_percentage": 62.8, "resets_at": 1802592000, "used_usd": 314.12, "limit_usd": 500, "period": "monthly" }
+  },
+  "vim": { "mode": "NORMAL" },
+  "agent": { "name": "security-reviewer" },
+  "pr": { "number": 1234, "url": "https://github.com/acme/widget/pull/1234", "review_state": "pending" },
+  "worktree": { "name": "my-feature", "path": "/home/dev/code/widget/.claude/worktrees/my-feature", "branch": "worktree-my-feature", "original_cwd": "/home/dev/code/widget", "original_branch": "main" }
+}

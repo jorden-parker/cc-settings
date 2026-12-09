@@ -27,6 +27,8 @@ func run(arguments []string, input io.Reader, output, errorOutput io.Writer) int
 		command = arguments[0]
 	}
 	switch command {
+	case "statusline":
+		return runStatusline(arguments[1:], input, output, errorOutput)
 	case "update":
 		return runUpdate(arguments[1:], output, errorOutput)
 	case "version", "--version", "-v":

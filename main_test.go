@@ -1,0 +1,111 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jorden-parker/cc-settings/internal/statusline"
+)
+
+func isolateApplicationDirectories(t *testing.T) (configHome, cacheHome string) {
+	t.Helper()
+	configHome = filepath.Join(t.TempDir(), "config")
+	cacheHome = filepath.Join(t.TempDir(), "cache")
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	t.Setenv("XDG_CACHE_HOME", cacheHome)
+	t.Setenv("COLUMNS", "")
+	return configHome, cacheHome
+}
+
+func samplePayload(t *testing.T) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("internal", "statusline", "testdata", "payload.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestStatuslineCommandRendersTheConfiguredLineAndCapturesThePayload(t *testing.T) {
+	configHome, cacheHome := isolateApplicationDirectories(t)
+	config := statusline.Config{Separator: " | ", Lines: [][]statusline.Segment{{{Kind: "model"}, {Kind: "cost"}, {Kind: "context", Style: "percent"}}}}
+	if err := statusline.SaveConfig(filepath.Join(configHome, "cc-settings", "statusline.json"), config); err != nil {
+		t.Fatal(err)
+	}
+	var output, errorOutput bytes.Buffer
+	status := run([]string{"statusline"}, bytes.NewReader(samplePayload(t)), &output, &errorOutput)
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput.String())
+	}
+	if got := statusline.StripControlSequences(output.String()); got != "Opus 5.5 | $1.23 | 52%\n" {
+		t.Fatalf("got %q", got)
+	}
+	captured, _, err := statusline.LoadCaptured(filepath.Join(cacheHome, "cc-settings", "last-payload.json"))
+	if err != nil {
+		t.Fatalf("payload was not captured: %v", err)
+	}
+	if captured.SessionID != "0f8c2a5e-1111-2222-3333-444455556666" {
+		t.Fatalf("captured the wrong payload: %q", captured.SessionID)
+	}
+}
+
+func TestStatuslineCommandUsesTheDefaultLayoutWithoutAConfigFile(t *testing.T) {
+	isolateApplicationDirectories(t)
+	var output, errorOutput bytes.Buffer
+	if status := run([]string{"statusline"}, bytes.NewReader(samplePayload(t)), &output, &errorOutput); status != 0 {
+		t.Fatalf("exit %d: %s", status, errorOutput.String())
+	}
+	plain := statusline.StripControlSequences(output.String())
+	if !strings.HasPrefix(plain, "Opus 5.5 │ api") || !strings.Contains(plain, "52%") {
+		t.Fatalf("got %q", plain)
+	}
+}
+
+func TestStatuslineCommandFitsTheWidthClaudeCodeReports(t *testing.T) {
+	configHome, _ := isolateApplicationDirectories(t)
+	t.Setenv("COLUMNS", "30")
+	config := statusline.Config{Separator: " | ", Lines: [][]statusline.Segment{{{Kind: "model"}, {Kind: "directory", Style: "project"}, {Kind: "cost"}, {Kind: "version"}}}}
+	statusline.SaveConfig(filepath.Join(configHome, "cc-settings", "statusline.json"), config)
+	var output, errorOutput bytes.Buffer
+	run([]string{"statusline", "--padding", "2"}, bytes.NewReader(samplePayload(t)), &output, &errorOutput)
+	if got := statusline.StripControlSequences(output.String()); got != "Opus 5.5 | widget\n" {
+		t.Fatalf("width 30 with padding 2 leaves 22 columns, got %q", got)
+	}
+}
+
+func TestStatuslineCommandAcceptsAnExplicitConfigPath(t *testing.T) {
+	isolateApplicationDirectories(t)
+	path := filepath.Join(t.TempDir(), "custom.json")
+	statusline.SaveConfig(path, statusline.Config{Lines: [][]statusline.Segment{{{Kind: "version"}}}})
+	var output, errorOutput bytes.Buffer
+	run([]string{"statusline", "--config", path}, bytes.NewReader(samplePayload(t)), &output, &errorOutput)
+	if got := output.String(); got != "v2.1.340\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestStatuslineCommandFailsQuietlyOnBadInput(t *testing.T) {
+	_, cacheHome := isolateApplicationDirectories(t)
+	var output, errorOutput bytes.Buffer
+	status := run([]string{"statusline"}, strings.NewReader("not json"), &output, &errorOutput)
+	if status == 0 || output.Len() != 0 || errorOutput.Len() == 0 {
+		t.Fatalf("status %d stdout %q stderr %q", status, output.String(), errorOutput.String())
+	}
+	if _, err := os.Stat(filepath.Join(cacheHome, "cc-settings", "last-payload.json")); err == nil {
+		t.Fatal("unparseable input must not be captured")
+	}
+}
+
+func TestVersionAndUnknownCommand(t *testing.T) {
+	var output, errorOutput bytes.Buffer
+	if status := run([]string{"version"}, strings.NewReader(""), &output, &errorOutput); status != 0 || !strings.Contains(output.String(), version) {
+		t.Fatalf("status %d output %q", status, output.String())
+	}
+	output.Reset()
+	if status := run([]string{"no-such-command"}, strings.NewReader(""), &output, &errorOutput); status != 2 {
+		t.Fatalf("unknown command should exit 2, got %d", status)
+	}
+}

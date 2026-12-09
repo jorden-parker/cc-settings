@@ -1,0 +1,397 @@
+package statusline
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+var fixedNow = time.Unix(1800000000, 0)
+
+func loadPayload(t *testing.T, name string) Payload {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := ParsePayload(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload
+}
+
+func plainEnvironment() Environment {
+	return Environment{
+		Now:  fixedNow,
+		Home: "/home/dev",
+		Git: func(directory string) (GitStatus, bool) {
+			return GitStatus{Branch: "main", Staged: 2, Modified: 1, Untracked: 3}, true
+		},
+	}
+}
+
+func renderOne(t *testing.T, payload Payload, segment Segment) string {
+	t.Helper()
+	return Render(Config{Lines: [][]Segment{{segment}}}, payload, plainEnvironment())
+}
+
+func TestEverySegmentRendersTheValueFromThePayload(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	cases := []struct {
+		segment Segment
+		want    string
+	}{
+		{Segment{Kind: "model"}, "Opus 5.5"},
+		{Segment{Kind: "model", Style: "id"}, "claude-opus-5-5"},
+		{Segment{Kind: "directory"}, "api"},
+		{Segment{Kind: "directory", Style: "path"}, "~/code/widget/api"},
+		{Segment{Kind: "directory", Style: "project"}, "widget"},
+		{Segment{Kind: "git"}, "main"},
+		{Segment{Kind: "git", Style: "status"}, "main +2 ~1 ?3"},
+		{Segment{Kind: "repo"}, "acme/widget"},
+		{Segment{Kind: "repo", Style: "name"}, "widget"},
+		{Segment{Kind: "context"}, "█████░░░░░ 52%"},
+		{Segment{Kind: "context", Style: "percent"}, "52%"},
+		{Segment{Kind: "context", Style: "remaining"}, "48% left"},
+		{Segment{Kind: "context", Style: "window"}, "42% of window"},
+		{Segment{Kind: "context", Style: "tokens"}, "84k/200k"},
+		{Segment{Kind: "cost"}, "$1.23"},
+		{Segment{Kind: "duration"}, "1h02m"},
+		{Segment{Kind: "duration", Style: "api"}, "2m05s"},
+		{Segment{Kind: "lines"}, "+156 -23"},
+		{Segment{Kind: "rate5h"}, "5h 24%"},
+		{Segment{Kind: "rate5h", Style: "reset"}, "5h 24% ↻2h13m"},
+		{Segment{Kind: "rate5h", Style: "bar"}, "5h ██░░░░░░░░ 24%"},
+		{Segment{Kind: "rate7d", Style: "reset"}, "7d 91% ↻3d04h"},
+		{Segment{Kind: "spend"}, "spend 63%"},
+		{Segment{Kind: "spend", Style: "usd"}, "$314.12/$500.00"},
+		{Segment{Kind: "cache"}, "cache warm"},
+		{Segment{Kind: "cache", Style: "hit"}, "cache 91%"},
+		{Segment{Kind: "cache", Style: "both"}, "cache warm 91%"},
+		{Segment{Kind: "effort"}, "high"},
+		{Segment{Kind: "thinking"}, "thinking"},
+		{Segment{Kind: "fast"}, "fast"},
+		{Segment{Kind: "session"}, "retry-logic"},
+		{Segment{Kind: "session", Style: "id"}, "0f8c2a5e"},
+		{Segment{Kind: "version"}, "v2.1.340"},
+		{Segment{Kind: "outputStyle"}, "Explanatory"},
+		{Segment{Kind: "outputStyle", Style: "always"}, "Explanatory"},
+		{Segment{Kind: "vim"}, "NORMAL"},
+		{Segment{Kind: "agent"}, "security-reviewer"},
+		{Segment{Kind: "pr", Style: "number"}, "#1234"},
+		{Segment{Kind: "pr"}, "#1234 pending"},
+		{Segment{Kind: "worktree"}, "my-feature"},
+		{Segment{Kind: "text", Text: "hello"}, "hello"},
+		{Segment{Kind: "model", Prefix: "🤖 "}, "🤖 Opus 5.5"},
+	}
+	for _, testCase := range cases {
+		got := StripControlSequences(renderOne(t, payload, testCase.segment))
+		if got != testCase.want {
+			t.Errorf("%+v: got %q want %q", testCase.segment, got, testCase.want)
+		}
+	}
+}
+
+func TestSegmentsWithoutDataRenderNothing(t *testing.T) {
+	payload := loadPayload(t, "early-session.json")
+	absent := []Segment{
+		{Kind: "context"}, {Kind: "context", Style: "percent"}, {Kind: "context", Style: "remaining"},
+		{Kind: "rate5h"}, {Kind: "rate7d"}, {Kind: "spend"}, {Kind: "cache"},
+		{Kind: "effort"}, {Kind: "thinking"}, {Kind: "fast"}, {Kind: "session"},
+		{Kind: "vim"}, {Kind: "agent"}, {Kind: "pr"}, {Kind: "worktree"}, {Kind: "repo"},
+		{Kind: "outputStyle"}, {Kind: "lines"}, {Kind: "text"}, {Kind: "no-such-kind"},
+	}
+	for _, segment := range absent {
+		if got := renderOne(t, payload, segment); got != "" {
+			t.Errorf("%+v: expected nothing, got %q", segment, got)
+		}
+	}
+	present := map[string]string{"window": "0% of window", "tokens": "0/1M"}
+	for style, want := range present {
+		if got := StripControlSequences(renderOne(t, payload, Segment{Kind: "context", Style: style})); got != want {
+			t.Errorf("context %s: got %q want %q", style, got, want)
+		}
+	}
+	if got := StripControlSequences(renderOne(t, payload, Segment{Kind: "cost"})); got != "$0.00" {
+		t.Errorf("cost: got %q", got)
+	}
+}
+
+func TestGitSegmentIsAbsentOutsideARepository(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	environment := plainEnvironment()
+	environment.Git = func(string) (GitStatus, bool) { return GitStatus{}, false }
+	if got := Render(Config{Lines: [][]Segment{{{Kind: "git"}}}}, payload, environment); got != "" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestGitIsOnlyQueriedWhenAGitSegmentIsConfigured(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	queried := ""
+	environment := plainEnvironment()
+	environment.Git = func(directory string) (GitStatus, bool) {
+		queried = directory
+		return GitStatus{Branch: "main"}, true
+	}
+	Render(Config{Lines: [][]Segment{{{Kind: "model"}}}}, payload, environment)
+	if queried != "" {
+		t.Fatal("git was queried without a git segment")
+	}
+	Render(Config{Lines: [][]Segment{{{Kind: "git"}}}}, payload, environment)
+	if queried != "/home/dev/code/widget/api" {
+		t.Fatalf("git queried for %q", queried)
+	}
+}
+
+func TestLinesSeparatorsAndEmptySegments(t *testing.T) {
+	payload := loadPayload(t, "early-session.json")
+	config := Config{
+		Separator: " | ",
+		Lines: [][]Segment{
+			{{Kind: "model"}, {Kind: "vim"}, {Kind: "directory"}},
+			{{Kind: "pr"}, {Kind: "agent"}},
+			{{Kind: "cost"}},
+		},
+	}
+	got := StripControlSequences(Render(config, payload, plainEnvironment()))
+	if got != "Sonnet 5.5 | widget\n$0.00" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestColoursAreEmittedAsSGRSequences(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	got := renderOne(t, payload, Segment{Kind: "model", Color: "cyan", Bold: true})
+	if got != "\x1b[1;36mOpus 5.5\x1b[0m" {
+		t.Fatalf("got %q", got)
+	}
+	if got := renderOne(t, payload, Segment{Kind: "model"}); got != "Opus 5.5" {
+		t.Fatalf("uncoloured segment should be plain, got %q", got)
+	}
+}
+
+func TestAutomaticColourFollowsThresholds(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	cases := map[string]string{
+		"context": "\x1b[32m",
+		"rate7d":  "\x1b[31m",
+		"cache":   "\x1b[32m",
+	}
+	for kind, wantPrefix := range cases {
+		got := renderOne(t, payload, Segment{Kind: kind, Color: "auto"})
+		if !strings.HasPrefix(got, wantPrefix) {
+			t.Errorf("%s: got %q want prefix %q", kind, got, wantPrefix)
+		}
+	}
+	used := 75.0
+	payload.ContextWindow.UsedPercentage = &used
+	if got := renderOne(t, payload, Segment{Kind: "context", Color: "auto"}); !strings.HasPrefix(got, "\x1b[33m") {
+		t.Errorf("75%% should be yellow, got %q", got)
+	}
+}
+
+func TestPullRequestIsAHyperlink(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	got := renderOne(t, payload, Segment{Kind: "pr", Style: "number"})
+	want := "\x1b]8;;https://github.com/acme/widget/pull/1234\x07#1234\x1b]8;;\x07"
+	if got != want {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestExpiredRateLimitWindowsAreHidden(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	environment := plainEnvironment()
+	environment.Now = time.Unix(1800007981, 0)
+	config := Config{Lines: [][]Segment{{{Kind: "rate5h"}, {Kind: "rate7d"}}}}
+	if got := StripControlSequences(Render(config, payload, environment)); got != "7d 91%" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestTrailingSegmentsAreDroppedToFitTheWidth(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	config := Config{Separator: " | ", Lines: [][]Segment{{{Kind: "model"}, {Kind: "directory", Style: "path"}, {Kind: "cost"}}}}
+	environment := plainEnvironment()
+	environment.MaxWidth = 30
+	if got := StripControlSequences(Render(config, payload, environment)); got != "Opus 5.5 | ~/code/widget/api" {
+		t.Fatalf("got %q", got)
+	}
+	environment.MaxWidth = 12
+	if got := StripControlSequences(Render(config, payload, environment)); got != "Opus 5.5" {
+		t.Fatalf("got %q", got)
+	}
+	environment.MaxWidth = 3
+	if got := StripControlSequences(Render(config, payload, environment)); got != "Opus 5.5" {
+		t.Fatalf("the first segment always stays, got %q", got)
+	}
+}
+
+func TestMaxWidthFromColumns(t *testing.T) {
+	cases := []struct {
+		columns string
+		padding int
+		want    int
+	}{{"80", 0, 76}, {"80", 2, 72}, {"", 0, 0}, {"abc", 0, 0}, {"3", 0, 0}}
+	for _, testCase := range cases {
+		if got := MaxWidthFromColumns(testCase.columns, testCase.padding); got != testCase.want {
+			t.Errorf("%q padding %d: got %d want %d", testCase.columns, testCase.padding, got, testCase.want)
+		}
+	}
+}
+
+func TestFormatters(t *testing.T) {
+	tokenCases := map[int64]string{0: "0", 999: "999", 1000: "1k", 15500: "15.5k", 84000: "84k", 200000: "200k", 1000000: "1M", 1250000: "1.2M"}
+	for tokens, want := range tokenCases {
+		if got := formatTokens(tokens); got != want {
+			t.Errorf("formatTokens(%d) = %q want %q", tokens, got, want)
+		}
+	}
+	durationCases := map[time.Duration]string{
+		900 * time.Millisecond: "0s", 45 * time.Second: "45s", 125 * time.Second: "2m05s",
+		3725 * time.Second: "1h02m", 273600 * time.Second: "3d04h",
+	}
+	for duration, want := range durationCases {
+		if got := formatDuration(duration); got != want {
+			t.Errorf("formatDuration(%v) = %q want %q", duration, got, want)
+		}
+	}
+}
+
+func TestParsePayloadRejectsNonJSON(t *testing.T) {
+	if _, err := ParsePayload([]byte("not json")); err == nil {
+		t.Fatal("expected an error")
+	}
+}
+
+func TestConfigRoundTripAndDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "statusline.json")
+	loaded, existed, err := LoadConfig(path)
+	if err != nil || existed {
+		t.Fatalf("missing file: existed=%v err=%v", existed, err)
+	}
+	if !reflect.DeepEqual(loaded, DefaultConfig()) {
+		t.Fatal("a missing file should yield the default configuration")
+	}
+	custom := Config{Separator: " · ", Lines: [][]Segment{{{Kind: "model", Color: "cyan"}}, {{Kind: "text", Text: "x"}}}}
+	if err := SaveConfig(path, custom); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, existed, err := LoadConfig(path)
+	if err != nil || !existed || !reflect.DeepEqual(reloaded, custom) {
+		t.Fatalf("got %+v existed=%v err=%v", reloaded, existed, err)
+	}
+}
+
+func TestEveryKindIsDescribedAndRendersItsDefaultStyle(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	for _, kind := range Kinds() {
+		if kind.Title == "" || kind.Source == "" {
+			t.Errorf("%s lacks a title or data source description", kind.Name)
+		}
+		segment := Segment{Kind: kind.Name, Text: "sample"}
+		if got := renderOne(t, payload, segment); got == "" {
+			t.Errorf("%s renders nothing with a full payload", kind.Name)
+		}
+		for _, style := range kind.Styles {
+			segment.Style = style.Name
+			if got := renderOne(t, payload, segment); got == "" {
+				t.Errorf("%s style %s renders nothing with a full payload", kind.Name, style.Name)
+			}
+		}
+	}
+}
+
+func TestCaptureRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache", "last-payload.json")
+	raw, _ := os.ReadFile("testdata/payload.json")
+	if err := Capture(path, raw); err != nil {
+		t.Fatal(err)
+	}
+	payload, capturedAt, err := LoadCaptured(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.Model.DisplayName != "Opus 5.5" || capturedAt.IsZero() {
+		t.Fatalf("got %+v at %v", payload.Model, capturedAt)
+	}
+}
+
+func TestPayloadFromTranscriptUsesTheLastMainConversationResponse(t *testing.T) {
+	payload, err := PayloadFromTranscript(filepath.Join("testdata", "transcript.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.Model.ID != "claude-opus-5-5" || payload.Model.DisplayName != "" {
+		t.Fatalf("model %+v", payload.Model)
+	}
+	if payload.SessionID != "aaaa1111-2222-3333-4444-555566667777" || payload.Version != "2.1.340" {
+		t.Fatalf("session %q version %q", payload.SessionID, payload.Version)
+	}
+	if payload.Workspace.CurrentDir != "/home/dev/code/widget/api" || payload.Workspace.ProjectDir != "/home/dev/code/widget" {
+		t.Fatalf("workspace %+v", payload.Workspace)
+	}
+	if payload.ContextWindow.TotalInputTokens == nil || *payload.ContextWindow.TotalInputTokens != 44012 {
+		t.Fatalf("input tokens %v", payload.ContextWindow.TotalInputTokens)
+	}
+	if *payload.ContextWindow.TotalOutputTokens != 650 {
+		t.Fatalf("output tokens %v", *payload.ContextWindow.TotalOutputTokens)
+	}
+	if payload.ContextWindow.UsedPercentage != nil || payload.ContextWindow.ContextWindowSize != nil {
+		t.Fatal("values a transcript cannot provide must stay absent")
+	}
+	if payload.Cost.TotalCostUSD != nil || payload.RateLimits != nil {
+		t.Fatal("cost and rate limits are not in a transcript")
+	}
+}
+
+func TestNewestTranscriptPicksTheMostRecentlyModifiedFile(t *testing.T) {
+	root := t.TempDir()
+	older := filepath.Join(root, "projects", "one", "old.jsonl")
+	newer := filepath.Join(root, "projects", "two", "new.jsonl")
+	for _, path := range []string{older, newer} {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte("{}\n"), 0o644)
+	}
+	past := time.Now().Add(-time.Hour)
+	os.Chtimes(older, past, past)
+	if got := NewestTranscript(filepath.Join(root, "projects")); got != newer {
+		t.Fatalf("got %q", got)
+	}
+	if got := NewestTranscript(filepath.Join(root, "missing")); got != "" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestExamplePayloadFillsEveryOptionalSection(t *testing.T) {
+	payload := ExamplePayload(fixedNow)
+	if payload.RateLimits == nil || payload.PR == nil || payload.Vim == nil || payload.Agent == nil || payload.Worktree == nil || payload.PromptCache == nil {
+		t.Fatal("the example payload should exercise every optional section")
+	}
+	if payload.RateLimits.FiveHour.ResetsAt <= fixedNow.Unix() {
+		t.Fatal("example reset times must lie in the future")
+	}
+}
+
+func TestParseGitStatus(t *testing.T) {
+	output := "# branch.oid 1234567890abcdef\n# branch.head main\n" +
+		"1 M. N... 100644 100644 100644 a b file1\n" +
+		"1 .M N... 100644 100644 100644 a b file2\n" +
+		"1 MM N... 100644 100644 100644 a b file3\n" +
+		"2 R. N... 100644 100644 100644 a b R100 new\told\n" +
+		"u UU N... 100644 100644 100644 100644 a b c file4\n" +
+		"? untracked.txt\n"
+	want := GitStatus{Branch: "main", Staged: 3, Modified: 3, Untracked: 1}
+	if got := parseGitStatus(output); got != want {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+	detached := parseGitStatus("# branch.oid abcdef1234567890\n# branch.head (detached)\n")
+	if detached.Branch != "abcdef1" {
+		t.Fatalf("detached head should show the short commit, got %q", detached.Branch)
+	}
+}
