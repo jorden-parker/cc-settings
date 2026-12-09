@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/jorden-parker/cc-settings/internal/statusline"
 )
 
@@ -80,7 +82,7 @@ func TestHelpListsEveryCommand(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("exit %d", status)
 	}
-	for _, name := range []string{"--project", "install", "update", "uninstall", "completion", "statusline", "version"} {
+	for _, name := range []string{"--project", "--file", "install", "update", "uninstall", "completion", "statusline", "version"} {
 		if !strings.Contains(output, "cc-settings "+name) && !strings.Contains(output, "["+name) {
 			t.Errorf("help lacks %q:\n%s", name, output)
 		}
@@ -92,7 +94,7 @@ func TestCompletionCommandPrintsAScriptForTheNamedShell(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("exit %d", status)
 	}
-	for _, expected := range []string{"complete -c cc-settings", "uninstall", "update", "completion", "statusline", "-l project", "-l dir", "-l no-completions", "-l yes", "-l purge", "-l app", "-l catalog", "-l padding", "-l config"} {
+	for _, expected := range []string{"complete -c cc-settings", "uninstall", "update", "completion", "statusline", "-l project", "-l file -r -F", "-l dir", "-l no-completions", "-l yes", "-l purge", "-l app", "-l catalog", "-l padding", "-l config"} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("fish script lacks %q", expected)
 		}
@@ -264,5 +266,100 @@ func TestVersionReportsTheCommitWhenItIsKnown(t *testing.T) {
 	}
 	if got := versionLine(""); got != "cc-settings "+version {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestHelpShowsThatTheFileFlagRepeats(t *testing.T) {
+	_, output, _ := runCommand(t, "", "help")
+	if !strings.Contains(output, "cc-settings [--file <file>]... [--project <folder>]") {
+		t.Fatalf("help:\n%s", output)
+	}
+}
+
+func writeNamedSettingsFile(t *testing.T, isolated isolatedHome, content string) string {
+	t.Helper()
+	path := filepath.Join(isolated.home, "src", "loco", "claude-code", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func editorScreen(t *testing.T, arguments ...string) string {
+	t.Helper()
+	var failure bytes.Buffer
+	model, status := buildEditor(arguments, &failure)
+	if model == nil {
+		t.Fatalf("the editor did not start: exit %d, %s", status, failure.String())
+	}
+	model.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
+	return statusline.StripControlSequences(model.View().Content)
+}
+
+func TestFileFlagOpensTheEditorOnThatFile(t *testing.T) {
+	isolated := isolateHome(t, "/bin/zsh")
+	path := writeNamedSettingsFile(t, isolated, `{"env": {"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "131072"}}`)
+	for _, arguments := range [][]string{
+		{"--file", path},
+		{"--file=~/src/loco/claude-code/settings.json"},
+		{"--file", "../home/src/loco/claude-code/settings.json"},
+	} {
+		view := editorScreen(t, arguments...)
+		header := strings.SplitN(view, "\n", 2)[0]
+		if !strings.Contains(header, "5 claude-code/settings.json") {
+			t.Errorf("%v: header %q", arguments, header)
+		}
+		if !strings.Contains(view, "Environment variables 1") {
+			t.Errorf("%v: the editor should start on the named file:\n%s", arguments, view)
+		}
+	}
+}
+
+func TestFileFlagRepeatsAndReusesAStandardFile(t *testing.T) {
+	isolated := isolateHome(t, "/bin/zsh")
+	path := writeNamedSettingsFile(t, isolated, `{}`)
+	userSettings := filepath.Join(isolated.claudeDir, "settings.json")
+	if err := os.WriteFile(userSettings, []byte(`{"env": {"API_TIMEOUT_MS": "1", "DISABLE_TELEMETRY": "1"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	piModels := filepath.Join(isolated.home, "src", "loco", "pi", "models.json")
+	view := editorScreen(t, "--file", userSettings, "--file", path, "--file", piModels, "--file", path)
+	header := strings.SplitN(view, "\n", 2)[0]
+	if !strings.Contains(header, "5 claude-code/settings.json") || !strings.Contains(header, "6 pi/models.json") || strings.Contains(header, " 7 ") {
+		t.Fatalf("header %q", header)
+	}
+	if !strings.Contains(view, "Environment variables 2") {
+		t.Fatalf("naming the user file first should start on the User tab:\n%s", view)
+	}
+}
+
+func TestFileFlagRejectsWhatItCannotOpen(t *testing.T) {
+	isolated := isolateHome(t, "/bin/zsh")
+	broken := writeNamedSettingsFile(t, isolated, `{"model": `)
+	if status, _, errorOutput := runCommand(t, "", "--file", broken); status != 1 || !strings.Contains(errorOutput, broken) || !strings.Contains(errorOutput, "not valid JSON") {
+		t.Fatalf("invalid JSON: exit %d error %q", status, errorOutput)
+	}
+	if status, _, errorOutput := runCommand(t, "", "--file", isolated.projectDir); status != 1 || !strings.Contains(errorOutput, isolated.projectDir) {
+		t.Fatalf("a folder: exit %d error %q", status, errorOutput)
+	}
+	tooMany := []string{}
+	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		tooMany = append(tooMany, "--file", filepath.Join(isolated.home, name+".json"))
+	}
+	if status, _, errorOutput := runCommand(t, "", tooMany...); status != 2 || !strings.Contains(errorOutput, "at most 5") {
+		t.Fatalf("six files: exit %d error %q", status, errorOutput)
+	}
+	if status, _, errorOutput := runCommand(t, "", "--file", ""); status != 2 || !strings.Contains(errorOutput, "--file") {
+		t.Fatalf("an empty path: exit %d error %q", status, errorOutput)
+	}
+}
+
+func TestZshCompletionOffersTheFileFlagMoreThanOnce(t *testing.T) {
+	status, output, _ := runCommand(t, "", "completion", "zsh")
+	if status != 0 || !strings.Contains(output, `'*--file=[`) || !strings.Contains(output, ":file:_files'") {
+		t.Fatalf("exit %d:\n%s", status, output)
 	}
 }

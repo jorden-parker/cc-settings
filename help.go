@@ -10,6 +10,7 @@ import (
 
 var pathArguments = map[string]completion.ArgumentKind{
 	"project": completion.ArgumentDirectory,
+	"file":    completion.ArgumentFile,
 	"dir":     completion.ArgumentDirectory,
 	"config":  completion.ArgumentFile,
 }
@@ -29,7 +30,8 @@ func offeredFlags(flags *flag.FlagSet) []completion.Flag {
 		if pathKind, isPath := pathArguments[defined.Name]; isPath {
 			kind = pathKind
 		}
-		offered = append(offered, completion.Flag{Name: defined.Name, Summary: defined.Usage, Argument: kind})
+		_, repeatable := defined.Value.(*pathList)
+		offered = append(offered, completion.Flag{Name: defined.Name, Summary: defined.Usage, Argument: kind, Repeatable: repeatable})
 	})
 	return offered
 }
@@ -75,6 +77,9 @@ func usageLines() []usageLine {
 	editorSynopsis := programName
 	for _, offered := range spec.Flags {
 		editorSynopsis += " [--" + offered.Name + flagPlaceholder(offered.Argument) + "]"
+		if offered.Repeatable {
+			editorSynopsis += "..."
+		}
 	}
 	lines := []usageLine{{editorSynopsis, "open the settings editor"}}
 	for index, known := range commands() {
