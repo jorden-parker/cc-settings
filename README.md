@@ -1,6 +1,6 @@
 # cc-settings
 
-A terminal UI for editing [Claude Code](https://code.claude.com/docs) settings files, with a switch for every tool Claude Code has and a status line builder that previews against the data Claude Code really sends.
+A terminal UI for editing [Claude Code](https://code.claude.com/docs) settings files, with a rule for every tool Claude Code has and a status line builder that previews against the data Claude Code really sends.
 
 Built with [Bubble Tea v2](https://github.com/charmbracelet/bubbletea), [Bubbles v2](https://github.com/charmbracelet/bubbles) and [Lip Gloss v2](https://github.com/charmbracelet/lipgloss).
 
@@ -107,9 +107,8 @@ Keys that live in `~/.claude.json` (the "Global config" section) are shown read-
 
 ### Sections
 
-Settings are grouped under the same topics as the official [settings reference](https://code.claude.com/docs/en/settings-reference): Model and responses, Permission settings, Sandbox settings, Memory and context, and so on. Four more sections follow them:
+Settings are grouped under the same topics as the official [settings reference](https://code.claude.com/docs/en/settings-reference): Model and responses, Permission settings, Sandbox settings, Memory and context, and so on. The **Tools** section also lists every tool Claude Code has (see [Tools](#tools)). Three more sections follow the topics:
 
-- **Disable tools**: every tool Claude Code has, each switched on or off. See [Disable tools](#disable-tools).
 - **Environment variables**: the `env` block, with every documented variable listed and searchable.
 - **Unrecognized keys**: top-level keys in the file that the catalog does not know. They are never dropped, and you can edit them as JSON.
 - **Status line builder**: see below.
@@ -118,17 +117,24 @@ Each setting opens in an editor that fits its type: a picker for Booleans and en
 
 A key that Claude Code only reads from certain files (for example, a managed-only key) cannot be set in a file where it would be ignored; the editor says why.
 
-### Disable tools
+### Tools
 
-The **Disable tools** section lists every tool in the official [tools reference](https://code.claude.com/docs/en/tools-reference), such as `Bash`, `WebFetch` and `Agent`. Press `enter` on a tool to disable it, and again to enable it.
+The **Tools** section holds the settings the reference files under Tools, followed by every tool in the official [tools reference](https://code.claude.com/docs/en/tools-reference), such as `Bash`, `WebFetch` and `Agent`. A tool is a row like any other setting:
 
-Disabling a tool adds its bare name to [`permissions.deny`](https://code.claude.com/docs/en/permissions#match-all-uses-of-a-tool) in the file whose tab you are on. Claude Code then removes the tool from Claude's context, so Claude never sees it. Rules already in the list, such as `Read(./.env)`, are kept.
+| Value | Effect | Where it is saved |
+| :- | :- | :- |
+| `deny` | Claude Code removes the tool from Claude's context, so Claude never sees it | the tool's name in `permissions.deny` |
+| `ask` | Claude Code asks before every use of the tool | the tool's name in `permissions.ask` |
+| `allow` | every use of the tool runs without asking | the tool's name in `permissions.allow` |
+| unset (`·`) | the tool's default applies | no rule for the whole tool |
 
-- Each row says `enabled` or `disabled`. A tool that another settings file disables shows which one, for example `disabled ← User`. A deny rule in any file wins, so enabling the tool here does not bring it back.
-- `Bash(*)` counts as disabled, the same as `Bash`. A rule for part of a tool, such as `Bash(rm *)`, does not; edit those under `permissions.deny` in Permission settings.
-- A pattern rule such as `mcp__*` or `*` is listed as a row of its own, and the tools it covers show `disabled ← rule mcp__*`. Remove the pattern's row to enable them.
-- `a` disables a tool that is not in the reference, by name: an MCP tool (`mcp__github__create_issue`), a whole MCP server (`mcp__github`) or a pattern.
-- `u` reverts the unsaved change on one tool, `A` applies the tool's state to all configs, and `/` search finds tools by name or description.
+So to disable a tool, press `enter` on it and choose `deny`. `x` unsets it, `u` reverts an unsaved change and `A` applies the value to all configs, as for any setting.
+
+- Other rules in those lists, such as `Read(./.env)`, are kept. A tool has one value per file: choosing a new one moves its name to the other list.
+- `Bash(*)` counts as a rule for the whole tool, the same as `Bash`. A rule for part of a tool, such as `Bash(rm *)`, does not; edit those in the lists under Permission settings.
+- A value set in another settings file is shown dimmed with that file's name, for example `deny ← User`. Across files `deny` beats `ask`, and `ask` beats `allow`; the detail pane says which one wins.
+- A rule for something that is not in the reference is listed after the tools: an MCP tool (`mcp__github__create_issue`), a whole MCP server (`mcp__github`) or a pattern (`mcp__*`). Tools a pattern covers show it, for example `deny ← rule mcp__*`.
+- `a` adds such a rule: type `NAME=value`, for example `mcp__github=deny`. Claude Code accepts patterns in `ask` and `deny` rules only.
 - Claude Code keeps `EndConversation` while any other tool remains, so denying it alone changes nothing.
 
 The list of tools comes from the catalog, which follows the official docs (see [Keeping the lists current](#keeping-the-lists-current)).
@@ -140,8 +146,8 @@ The list of tools comes from the catalog, which follows the official docs (see [
 | `1` `2` `3` `4` | switch scope: User, Project, Local, Managed |
 | `1` to `9` in a `--file` session | switch between the named files |
 | `A` | apply the selected setting or tool to all configs (user settings and every `--file` file); asks first |
-| `enter` on a tool | disable or enable it |
-| `a` in Disable tools | disable a tool that is not listed, by name |
+| `a` in Tools | add a rule for a tool that is not listed, as `NAME=value` |
+| `a` in Environment variables | add a variable, as `NAME=value` |
 | `tab`, `enter`, `esc` | move between the section list and the settings |
 | `enter` | edit the selected setting |
 | `e` | edit it as raw JSON |
@@ -289,5 +295,5 @@ Commands and their flags are declared once, in `commands()` in `main.go` and the
 - There are no prebuilt binaries: installing and upgrading build from source with Go.
 - Developed and tested on macOS. Linux should behave the same; Windows is untested.
 - The catalog depends on the layout of the docs pages. If the key index disappears from the settings reference, or the tool table from the tools reference, a refresh reports an error and the previous catalog stays in use; smaller layout changes can make it classify a key's type less precisely, and `e` (raw JSON) still edits any key.
-- The Disable tools section switches whole tools only, and shows what the settings files say. A tool can also be unavailable for other reasons, such as your plan, platform or a `--disallowedTools` flag, which the editor cannot see.
+- A tool's row covers the whole tool only, and shows what the settings files say. A tool can also be unavailable for other reasons, such as your plan, platform or a `--disallowedTools` flag, which the editor cannot see.
 - GitHub turns scheduled workflows off in a public repository after 60 days without activity. If the daily catalog workflow stops, turn it on again under the repository's Actions tab.
