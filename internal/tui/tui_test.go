@@ -49,6 +49,8 @@ type fixture struct {
 	projectPath string
 	configPath  string
 	capturePath string
+	namedFiles  []string
+	startScope  settings.Scope
 }
 
 func newFixture(t *testing.T, userContent string) fixture {
@@ -75,10 +77,13 @@ func newFixture(t *testing.T, userContent string) fixture {
 
 func (f fixture) start(t *testing.T) fixture {
 	t.Helper()
-	store := settings.Open(settings.Locate(settings.Environment{Home: f.home, ProjectDirectory: f.project, OperatingSystem: "linux"}))
+	locations := settings.Locate(settings.Environment{Home: f.home, ProjectDirectory: f.project, OperatingSystem: "linux"})
+	locations.Files = f.namedFiles
+	store := settings.Open(locations)
 	f.model = New(Options{
-		Catalog: testCatalog(),
-		Store:   store,
+		Catalog:      testCatalog(),
+		Store:        store,
+		InitialScope: f.startScope,
 		StatusLine: StatusLineOptions{
 			ConfigPath:        f.configPath,
 			CapturePath:       f.capturePath,
@@ -655,5 +660,197 @@ func TestJSONEditorKeepsLongDocumentsIntact(t *testing.T) {
 	press(f.model, "ctrl+s")
 	if f.model.store.PendingCount() != 0 {
 		t.Fatal("applying an unchanged document must not create a pending change")
+	}
+}
+
+func newFixtureWithNamedFile(t *testing.T, userContent, fileContent string) (fixture, string) {
+	t.Helper()
+	f := newFixture(t, userContent)
+	path := filepath.Join(filepath.Dir(f.home), "loco", "claude-code", "settings.json")
+	if fileContent != "" {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte(fileContent), 0o644)
+	}
+	f.namedFiles = []string{path}
+	return f, path
+}
+
+func startFixtureWithNamedFile(t *testing.T, userContent, fileContent string) (fixture, string) {
+	t.Helper()
+	f, path := newFixtureWithNamedFile(t, userContent, fileContent)
+	return f.start(t), path
+}
+
+func headerLine(m *Model) string {
+	return strings.SplitN(screen(m), "\n", 2)[0]
+}
+
+func TestNamedFileGetsItsOwnTabAndSavesOnlyThatFile(t *testing.T) {
+	f, path := startFixtureWithNamedFile(t, `{"model": "opus"}`, "{\n  \"model\": \"qwen\"\n}\n")
+	if header := headerLine(f.model); !strings.Contains(header, "4 Managed") || !strings.Contains(header, "5 claude-code/settings.json") {
+		t.Fatalf("the named file should be tab 5:\n%s", header)
+	}
+	press(f.model, "5")
+	if f.model.message != "Editing "+path || !strings.Contains(headerLine(f.model), "loco/claude-code/settings.json") {
+		t.Fatalf("message %q header %q", f.model.message, headerLine(f.model))
+	}
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	if view := screen(f.model); !strings.Contains(view, "qwen") {
+		t.Fatalf("the named file's value should be listed:\n%s", view)
+	}
+	press(f.model, "enter")
+	typeText(f.model, "-large")
+	press(f.model, "enter")
+	if f.model.message != "Set model in claude-code/settings.json (not saved yet)." {
+		t.Fatalf("message %q", f.model.message)
+	}
+	press(f.model, "ctrl+s")
+	if saved, _ := os.ReadFile(path); string(saved) != "{\n  \"model\": \"qwen-large\"\n}\n" {
+		t.Fatalf("named file: %q", saved)
+	}
+	if saved, _ := os.ReadFile(f.userPath); string(saved) != `{"model": "opus"}` {
+		t.Fatalf("user file changed: %q", saved)
+	}
+	if f.model.message != "Saved "+path {
+		t.Fatalf("message %q", f.model.message)
+	}
+}
+
+func TestNamedFileShowsOnlyItsOwnValues(t *testing.T) {
+	f, _ := startFixtureWithNamedFile(t, `{"model": "opus", "effortLevel": "high"}`, `{"model": "qwen"}`)
+	press(f.model, "5")
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	view := screen(f.model)
+	if strings.Contains(view, "← User") || strings.Contains(view, "opus") {
+		t.Fatalf("values from Claude Code's own files must not show in a named file:\n%s", view)
+	}
+	if !strings.Contains(view, "Set in this file: qwen") {
+		t.Fatalf("the detail should say where the value is set:\n%s", view)
+	}
+	selectRow(t, f.model, "effortLevel")
+	if view := screen(f.model); !strings.Contains(view, "Not set in this file.") {
+		t.Fatalf("an unset key should say so:\n%s", view)
+	}
+	press(f.model, "1")
+	if view := screen(f.model); !strings.Contains(view, "Set in User: high") || strings.Contains(view, "qwen") {
+		t.Fatalf("the user scope must not show the named file's values:\n%s", view)
+	}
+}
+
+func TestEveryKeyIsEditableInANamedFile(t *testing.T) {
+	f, _ := startFixtureWithNamedFile(t, "", `{}`)
+	press(f.model, "5")
+	for section, label := range map[string]string{
+		"Model and responses":             "askUserQuestionTimeout",
+		"Enterprise and managed settings": "claudeMd",
+		"Global config settings":          "autoConnectIde",
+	} {
+		selectSection(t, f.model, section)
+		selectRow(t, f.model, label)
+		press(f.model, "enter")
+		if f.model.editor == nil {
+			t.Fatalf("%s should open an editor in a named file, message %q", label, f.model.message)
+		}
+		press(f.model, "esc")
+	}
+	selectSection(t, f.model, "Global config settings")
+	selectRow(t, f.model, "autoConnectIde")
+	press(f.model, "enter")
+	choosePickerOption(t, f.model, "true")
+	if value, _ := f.model.store.Value(f.model.scope, []string{"autoConnectIde"}); value != true {
+		t.Fatalf("value %v", value)
+	}
+	if view := screen(f.model); strings.Contains(view, "~/.claude.json") {
+		t.Fatalf("a named file shows its own value, not the global config:\n%s", view)
+	}
+}
+
+func TestEditorCanStartOnANamedFile(t *testing.T) {
+	f, path := newFixtureWithNamedFile(t, `{"model": "opus"}`, `{"model": "qwen"}`)
+	f.startScope = settings.FileScope(path)
+	f = f.start(t)
+	if f.model.scope != settings.FileScope(path) || !strings.Contains(headerLine(f.model), "loco/claude-code/settings.json") {
+		t.Fatalf("scope %q header %q", f.model.scope, headerLine(f.model))
+	}
+	selectSection(t, f.model, "Model and responses")
+	if view := screen(f.model); !strings.Contains(view, "qwen") {
+		t.Fatalf("the named file should be showing:\n%s", view)
+	}
+}
+
+func TestNumberKeysWithoutAFileBehindThemDoNothing(t *testing.T) {
+	f, path := startFixtureWithNamedFile(t, "", `{}`)
+	press(f.model, "5", "6", "9")
+	if f.model.scope != settings.FileScope(path) {
+		t.Fatalf("scope %q", f.model.scope)
+	}
+	plain := startFixture(t, "")
+	press(plain.model, "5")
+	if plain.model.scope != settings.ScopeUser {
+		t.Fatalf("scope %q", plain.model.scope)
+	}
+}
+
+func TestBuilderInstallsIntoANamedFile(t *testing.T) {
+	f, path := startFixtureWithNamedFile(t, `{"statusLine": {"type": "command", "command": "other-tool"}}`, `{}`)
+	press(f.model, "5", "b")
+	if view := screen(f.model); strings.Contains(view, "other-tool") || !strings.Contains(view, "not installed") {
+		t.Fatalf("the builder should report on the named file alone:\n%s", view)
+	}
+	press(f.model, "i", "ctrl+s")
+	saved, _ := os.ReadFile(path)
+	if !strings.Contains(string(saved), `"command": "/opt/tools/cc-settings statusline"`) {
+		t.Fatalf("named file: %q", saved)
+	}
+	if view := screen(f.model); !strings.Contains(view, "installed in claude-code/settings.json") {
+		t.Fatalf("the builder should say where it is installed:\n%s", view)
+	}
+	if user, _ := os.ReadFile(f.userPath); !strings.Contains(string(user), "other-tool") {
+		t.Fatalf("user file changed: %q", user)
+	}
+}
+
+func TestHeaderKeepsTheActiveTabAndUnsavedCountInNarrowTerminals(t *testing.T) {
+	for _, width := range []int{58, 80, 100, 160} {
+		f, _ := startFixtureWithNamedFile(t, `{"model": "opus"}`, `{"model": "qwen"}`)
+		f.model.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		for _, key := range []string{"1", "5"} {
+			press(f.model, key)
+			selectSection(t, f.model, "Model and responses")
+			selectRow(t, f.model, "alwaysThinkingEnabled")
+			press(f.model, "enter")
+			choosePickerOption(t, f.model, "true")
+			assertFits(t, f.model, width, 24, "named file tab "+key)
+			header := headerLine(f.model)
+			active := map[string]string{"1": "1 User", "5": "5 claude-code/settings.json"}[key]
+			if width < 80 && key == "5" {
+				active = "settings.json"
+			}
+			if !strings.Contains(header, active) || !strings.Contains(header, "unsaved change") {
+				t.Errorf("width %d tab %s: header %q", width, key, header)
+			}
+			for _, number := range []string{" 1 ", " 2 ", " 3 ", " 4 ", " 5 "} {
+				if !strings.Contains(header, number) {
+					t.Errorf("width %d tab %s: header lacks tab number %q: %q", width, key, number, header)
+				}
+			}
+		}
+	}
+}
+
+func TestHelpAndHintsNameTheKeysForNamedFiles(t *testing.T) {
+	f, _ := startFixtureWithNamedFile(t, "", `{}`)
+	if view := screen(f.model); !strings.Contains(view, "1-5 scope") {
+		t.Fatalf("the hint should cover the named file:\n%s", view)
+	}
+	press(f.model, "?")
+	if view := screen(f.model); !strings.Contains(view, "claude-code/settings.json") || !strings.Contains(view, "--file") {
+		t.Fatalf("help should explain tab 5:\n%s", view)
+	}
+	plain := startFixture(t, "")
+	if view := screen(plain.model); !strings.Contains(view, "1-4 scope") {
+		t.Fatalf("without named files the hint stays as it was:\n%s", view)
 	}
 }

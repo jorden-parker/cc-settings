@@ -83,21 +83,73 @@ func (m *Model) render() string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *Model) headerLine(width int) string {
-	parts := []string{styleHeading.Render("cc-settings")}
-	for index, scope := range settings.AllScopes {
-		label := fmt.Sprintf(" %d %s ", index+1, scope.Title())
+type tabShortening int
+
+const (
+	tabsInFull tabShortening = iota
+	namedFileTabsAsNumbers
+	inactiveTabsAsNumbers
+	tabsWithoutProgramName
+)
+
+const shortestActiveTabTitle = 4
+
+func (m *Model) scopeTabs(shortening tabShortening, activeTitleWidth int) string {
+	var parts []string
+	if shortening < tabsWithoutProgramName {
+		parts = append(parts, styleHeading.Render("cc-settings"))
+	}
+	for index, scope := range m.store.Scopes() {
+		title := scope.Title()
 		if scope == m.scope {
-			parts = append(parts, styleActiveTab.Render(label))
-		} else {
-			parts = append(parts, styleDim.Render(label))
+			if excess := ansi.StringWidth(title) - activeTitleWidth; excess > 0 {
+				title = ansi.TruncateLeft(title, excess+1, "…")
+			}
+			parts = append(parts, styleActiveTab.Render(fmt.Sprintf(" %d %s ", index+1, title)))
+			continue
+		}
+		label := fmt.Sprintf(" %d %s ", index+1, title)
+		if shortening >= inactiveTabsAsNumbers || (shortening == namedFileTabsAsNumbers && scope.IsFile()) {
+			label = fmt.Sprintf(" %d ", index+1)
+		}
+		parts = append(parts, styleDim.Render(label))
+	}
+	return strings.Join(parts, " ")
+}
+
+func (m *Model) scopeTabsWithin(width int) string {
+	activeTitleWidth := ansi.StringWidth(m.scope.Title())
+	tabs := ""
+	for _, shortening := range []tabShortening{tabsInFull, namedFileTabsAsNumbers, inactiveTabsAsNumbers, tabsWithoutProgramName} {
+		tabs = m.scopeTabs(shortening, activeTitleWidth)
+		if ansi.StringWidth(tabs) <= width {
+			return tabs
 		}
 	}
-	left := strings.Join(parts, " ")
+	excess := ansi.StringWidth(tabs) - width
+	return m.scopeTabs(tabsWithoutProgramName, max(shortestActiveTabTitle, activeTitleWidth-excess))
+}
+
+func (m *Model) editableScopeKeys() string {
+	keys := "1-3"
+	if named := m.namedFileKeys(); len(named) == 1 {
+		keys += ", " + named[0][0]
+	} else if len(named) > 1 {
+		keys += ", " + named[0][0] + "-" + named[len(named)-1][0]
+	}
+	return keys
+}
+
+func (m *Model) scopeKeyRange() string {
+	return fmt.Sprintf("1-%d", len(m.store.Scopes()))
+}
+
+func (m *Model) headerLine(width int) string {
 	right := ""
 	if count := m.unsavedCount(); count > 0 {
 		right = styleWarn.Render("● " + unsavedLabel(count))
 	}
+	left := m.scopeTabsWithin(width - ansi.StringWidth(right) - 1)
 	file := m.store.File(m.scope)
 	path := file.Path
 	if !file.Exists {
@@ -119,11 +171,11 @@ func (m *Model) hintLine() string {
 	case m.typingFilter:
 		return "type to search · enter keep results · esc clear"
 	case m.focus == focusSidebar:
-		return "↑↓ section · enter open · 1-4 scope · / search · b status line · ctrl+s save · ? help · q quit"
+		return "↑↓ section · enter open · " + m.scopeKeyRange() + " scope · / search · b status line · ctrl+s save · ? help · q quit"
 	case m.showingBuilder():
 		return "a add · d delete · s style · c colour · i install · ctrl+s save · esc sections · ? help"
 	}
-	return "enter edit · e JSON · x unset · u revert · 1-4 scope · / search · ctrl+s save · ? help · q quit"
+	return "enter edit · e JSON · x unset · u revert · " + m.scopeKeyRange() + " scope · / search · ctrl+s save · ? help · q quit"
 }
 
 func (m *Model) messageLine() string {
@@ -220,7 +272,7 @@ func displayValue(path []string, value any) string {
 }
 
 func (m *Model) valueColumn(current row) string {
-	if current.setting != nil && current.setting.IsGlobalConfig() {
+	if current.setting != nil && current.setting.IsGlobalConfig() && !m.scope.IsFile() {
 		if value, found := m.store.GlobalConfigValue(current.label); found {
 			return styleDim.Render(displayValue(current.path, value) + "  ← ~/.claude.json")
 		}
@@ -229,7 +281,7 @@ func (m *Model) valueColumn(current row) string {
 	if value, isSet := m.store.Value(m.scope, current.path); isSet {
 		return displayValue(current.path, value)
 	}
-	if value, scope, found := m.store.Effective(current.path); found {
+	if value, scope, found := m.valueInEffect(current.path); found {
 		return styleDim.Render(displayValue(current.path, value) + "  ← " + scope.Title())
 	}
 	return styleDim.Render("·")
@@ -311,6 +363,12 @@ func (m *Model) listLines(width, height int) []string {
 }
 
 func (m *Model) whereSetLine(current row) string {
+	if m.scope.IsFile() {
+		if value, isSet := m.store.Value(m.scope, current.path); isSet {
+			return "Set in this file: " + truncate(displayValue(current.path, value), 30)
+		}
+		return "Not set in this file."
+	}
 	var parts []string
 	for _, scope := range settings.AllScopes {
 		if value, isSet := m.store.Value(scope, current.path); isSet {
@@ -341,7 +399,7 @@ func (m *Model) detailLines(width int) []string {
 		}
 	}
 	blocks = append(blocks, title)
-	if current.setting == nil || !current.setting.IsGlobalConfig() {
+	if current.setting == nil || !current.setting.IsGlobalConfig() || m.scope.IsFile() {
 		blocks = append(blocks, styleAccent.Render(wrap(m.whereSetLine(current), width)))
 	}
 	if current.setting != nil {

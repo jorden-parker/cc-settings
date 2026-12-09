@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,10 +25,11 @@ type StatusLineOptions struct {
 }
 
 type Options struct {
-	Catalog    catalog.Catalog
-	Store      *settings.Store
-	StatusLine StatusLineOptions
-	Refresh    func() (catalog.Catalog, error)
+	Catalog      catalog.Catalog
+	Store        *settings.Store
+	StatusLine   StatusLineOptions
+	Refresh      func() (catalog.Catalog, error)
+	InitialScope settings.Scope
 }
 
 type sectionKind int
@@ -106,6 +108,9 @@ func New(options Options) *Model {
 		scope:   settings.ScopeUser,
 		width:   100,
 		height:  30,
+	}
+	if options.Store.File(options.InitialScope) != nil {
+		model.scope = options.InitialScope
 	}
 	model.builder = newBuilder(options.StatusLine, options.Store)
 	model.buildSections()
@@ -358,15 +363,17 @@ func (m *Model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+s":
 		m.save()
 		return nil
-	case "1", "2", "3", "4":
-		m.switchScope(settings.AllScopes[int(name[0]-'1')])
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		if scopes, index := m.store.Scopes(), int(name[0]-'1'); index < len(scopes) {
+			m.switchScope(scopes[index])
+		}
 		return nil
 	case "/":
 		m.typingFilter = true
 		m.focus = focusRows
 		return nil
 	case "?":
-		m.editor = &helpEditor{catalogNote: m.catalogNote()}
+		m.editor = &helpEditor{catalogNote: m.catalogNote(), namedFiles: m.namedFileKeys()}
 		return nil
 	case "b":
 		m.jumpToBuilder()
@@ -428,6 +435,24 @@ func (m *Model) handleFilterKey(key tea.KeyPressMsg) {
 	}
 	m.rowIndex = 0
 	m.rebuildRows()
+}
+
+func (m *Model) namedFileKeys() [][2]string {
+	var keys [][2]string
+	for index, scope := range m.store.Scopes() {
+		if scope.IsFile() {
+			keys = append(keys, [2]string{strconv.Itoa(index + 1), scope.Title()})
+		}
+	}
+	return keys
+}
+
+func (m *Model) valueInEffect(path []string) (any, settings.Scope, bool) {
+	if m.scope.IsFile() {
+		value, found := m.store.Value(m.scope, path)
+		return value, m.scope, found
+	}
+	return m.store.Effective(path)
 }
 
 func (m *Model) switchScope(scope settings.Scope) {
@@ -585,7 +610,7 @@ func (m *Model) whyNotEditable(current row) string {
 	if m.scope == settings.ScopeManaged {
 		return "Managed settings are read-only here; your organization deploys them."
 	}
-	if current.setting != nil {
+	if current.setting != nil && !m.scope.IsFile() {
 		setting := current.setting
 		if setting.IsGlobalConfig() {
 			return current.label + " lives in ~/.claude.json, which Claude Code writes itself; change it with /config inside Claude Code."
@@ -629,7 +654,7 @@ func (m *Model) unsetCurrentRow() {
 		return
 	}
 	if _, isSet := m.store.Value(m.scope, current.path); !isSet {
-		m.say("%s is not set in %s settings.", current.label, m.scope.Title())
+		m.say("%s is not set in %s.", current.label, m.scope.Name())
 		return
 	}
 	if err := m.store.Unset(m.scope, current.path); err != nil {
@@ -637,7 +662,7 @@ func (m *Model) unsetCurrentRow() {
 		return
 	}
 	m.rebuildRows()
-	m.say("Unset %s in %s settings. Press u to bring it back.", current.label, m.scope.Title())
+	m.say("Unset %s in %s. Press u to bring it back.", current.label, m.scope.Name())
 }
 
 func resolveBinaryPath() string {

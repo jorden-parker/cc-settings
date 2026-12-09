@@ -449,7 +449,7 @@ func (b *builder) install(m *Model) {
 		m.complain("Staged, but this binary runs from a temporary build folder. Install it with `go install` and run the builder from there, or the command will stop working.")
 		return
 	}
-	m.say("Status line staged for %s settings. Press ctrl+s to save; Claude Code uses it from its next status line update.", m.scope.Title())
+	m.say("Status line staged for %s. Press ctrl+s to save; Claude Code uses it from its next status line update.", m.scope.Name())
 }
 
 func (b *builder) saveLayout() error {
@@ -469,13 +469,13 @@ func (b *builder) saveLayout() error {
 }
 
 func (b *builder) installStatus(m *Model) string {
-	value, scope, found := m.store.Effective([]string{"statusLine", "command"})
+	value, scope, found := m.valueInEffect([]string{"statusLine", "command"})
 	command, _ := value.(string)
 	switch {
 	case !found:
-		return "not installed. Press i to stage it for " + m.scope.Title() + " settings."
+		return "not installed. Press i to stage it for " + m.scope.Name() + "."
 	case strings.Contains(command, filepath.Base(b.options.BinaryPath)+" statusline") || strings.Contains(command, b.options.BinaryPath):
-		state := "installed in " + scope.Title() + " settings"
+		state := "installed in " + scope.Name()
 		if m.store.IsModified(scope, []string{"statusLine"}) {
 			state += " (staged, not saved yet)"
 		}
@@ -484,7 +484,7 @@ func (b *builder) installStatus(m *Model) string {
 		}
 		return state
 	}
-	return "another status line command is set in " + scope.Title() + " settings (" + command + "). Press i to replace it in " + m.scope.Title() + " settings."
+	return "another status line command is set in " + scope.Name() + " (" + command + "). Press i to replace it in " + m.scope.Name() + "."
 }
 
 func (b *builder) view(m *Model, width, height int) string {
@@ -523,7 +523,7 @@ func (b *builder) view(m *Model, width, height int) string {
 	if b.refreshInterval > 0 {
 		refresh = fmt.Sprintf("events and every %ds", b.refreshInterval)
 	}
-	lines = append(lines, truncate(fmt.Sprintf("  scope %s (1-3) · padding %d (+/-) · refresh %s (R)", m.scope.Title(), b.padding, refresh), width))
+	lines = append(lines, truncate(fmt.Sprintf("  scope %s (%s) · padding %d (+/-) · refresh %s (R)", m.scope.Title(), m.editableScopeKeys(), b.padding, refresh), width))
 	for _, statusLineText := range strings.Split(wrap("  "+b.installStatus(m), width), "\n") {
 		lines = append(lines, styleDim.Render(statusLineText))
 	}

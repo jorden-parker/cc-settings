@@ -334,6 +334,7 @@ func (j *jsonEditor) view(width, height int) string {
 
 type helpEditor struct {
 	catalogNote string
+	namedFiles  [][2]string
 }
 
 func (h *helpEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
@@ -350,6 +351,11 @@ func (h *helpEditor) hints() string {
 func (h *helpEditor) view(width, height int) string {
 	entries := [][2]string{
 		{"1 2 3 4", "edit User, Project, Local settings; view Managed"},
+	}
+	for _, namedFile := range h.namedFiles {
+		entries = append(entries, [2]string{namedFile[0], "edit " + namedFile[1] + ", opened with --file"})
+	}
+	entries = append(entries, [][2]string{
 		{"tab ← →", "move between the section list and the settings"},
 		{"↑ ↓ pgup pgdn", "move"},
 		{"enter", "edit the selected setting with an editor that fits its type"},
@@ -362,12 +368,12 @@ func (h *helpEditor) view(width, height int) string {
 		{"U", "refresh the settings catalog from the official docs"},
 		{"b", "open the status line builder"},
 		{"q", "quit"},
-	}
+	}...)
 	lines := []string{styleHeading.Render("Keys"), ""}
 	for _, entry := range entries {
 		lines = append(lines, styleAccent.Render(fmt.Sprintf("%-14s", entry[0]))+" "+entry[1])
 	}
-	lines = append(lines, "", styleDim.Render(wrap("Values shown dimmed with a scope name come from another settings file. Precedence, highest first: managed, local, project, user.", width)))
+	lines = append(lines, "", styleDim.Render(wrap("Values shown dimmed with a scope name come from another settings file. Precedence, highest first: managed, local, project, user. A file opened with --file shows only its own values.", width)))
 	lines = append(lines, styleDim.Render(wrap(h.catalogNote, width)))
 	return strings.Join(lines, "\n")
 }
@@ -407,7 +413,7 @@ func (m *Model) exampleValueText(current row) string {
 
 func (m *Model) openJSONEditor(current row, value any, isSet bool) {
 	initial := "{}"
-	heading := current.label + " as JSON, in " + m.scope.Title() + " settings"
+	heading := current.label + " as JSON, in " + m.scope.Name()
 	switch {
 	case isSet:
 		initial = strings.TrimRight(string(jsondoc.Format(value)), "\n")
@@ -423,7 +429,7 @@ func (m *Model) openJSONEditor(current row, value any, isSet bool) {
 		if !m.setValue(path, parsed) {
 			return errors.New(m.message)
 		}
-		m.say("Set %s in %s settings (not saved yet).", label, m.scope.Title())
+		m.say("Set %s in %s (not saved yet).", label, m.scope.Name())
 		return nil
 	})
 }
@@ -440,13 +446,13 @@ func (m *Model) editCurrentRow(asRawJSON bool) {
 	value, isSet := m.store.Value(m.scope, current.path)
 	path, label := current.path, current.label
 	announce := func(m *Model) {
-		m.say("Set %s in %s settings (not saved yet).", label, m.scope.Title())
+		m.say("Set %s in %s (not saved yet).", label, m.scope.Name())
 	}
 	unsetOption := pickerOption{label: "Unset", description: "remove the key from this file and use the default"}
 	unset := func(m *Model) {
 		m.store.Unset(m.scope, path)
 		m.rebuildRows()
-		m.say("Unset %s in %s settings.", label, m.scope.Title())
+		m.say("Unset %s in %s.", label, m.scope.Name())
 	}
 	textValue, valueIsText := value.(string)
 	switch {
@@ -558,14 +564,14 @@ func (m *Model) addEnvironmentVariable() {
 		m.complain("%v", err)
 		return
 	}
-	m.editor = newInputEditor("Add an environment variable to "+m.scope.Title()+" settings", "Type NAME=value and press enter.", "", func(m *Model, text string) (editor, error) {
+	m.editor = newInputEditor("Add an environment variable to "+m.scope.Name(), "Type NAME=value and press enter.", "", func(m *Model, text string) (editor, error) {
 		name, value, hasSeparator := strings.Cut(text, "=")
 		name = strings.TrimSpace(name)
 		if !hasSeparator || name == "" {
 			return nil, errors.New("write it as NAME=value")
 		}
 		if m.setValue([]string{"env", name}, value) {
-			m.say("Set %s in %s settings (not saved yet).", name, m.scope.Title())
+			m.say("Set %s in %s (not saved yet).", name, m.scope.Name())
 		}
 		return nil, nil
 	})
