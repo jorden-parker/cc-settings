@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-09T10:41:56Z",
+ "generatedAt": "2026-12-09T10:59:47Z",
  "isSlim": true,
  "topics": [
   "Model and responses",
@@ -28,6 +28,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Pick which model answers when Claude asks the advisor tool",
+   "typeText": "string, one of the aliases \"fable\", \"opus\", or \"sonnet\", which resolve to Claude Code's current default version of that model family, or a full model ID such as \"claude-opus-5-5\"",
    "options": [
     {
      "value": "fable"
@@ -50,6 +51,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn extended thinking off for every session",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -66,6 +68,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Restrict which models people can pick",
+   "typeText": "array of model aliases or IDs",
    "default": "unset, so every model is available"
   },
   {
@@ -74,6 +77,7 @@
    "scope": "Managed",
    "kind": "enum",
    "summary": "Make each availableModels model ID entry permit only the version it names",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "prefix"
@@ -90,6 +94,7 @@
    "scope": "Managed",
    "kind": "stringList",
    "summary": "Block specific models, even ones availableModels permits",
+   "typeText": "array of model aliases or IDs",
    "default": "unset, so no model is blocked"
   },
   {
@@ -98,6 +103,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Set a default effort level for models without a saved level of their own",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "low"
@@ -120,6 +126,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Keep the /model Default choice inside your availableModels allowlist",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -136,6 +143,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Name backup models for when the primary is overloaded",
+   "typeText": "array of model aliases or IDs; \"default\" expands to the default model",
    "default": "unset, so a failed request isn't retried on another model"
   },
   {
@@ -144,6 +152,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn fast mode on for sessions where it's available",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -160,6 +169,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Require people to turn fast mode on each session",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -176,6 +186,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Have Claude respond in a language other than English",
+   "typeText": "string, any language name, such as \"japanese\", \"spanish\", or \"french\"; Claude Code doesn't validate it",
    "default": "unset; session titles then match the language of your conversation"
   },
   {
@@ -184,6 +195,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Cap the effort level for every model or per model, on every provider",
+   "typeText": "string, one of \"low\", \"medium\", \"high\", \"xhigh\", or \"max\". A \"max\" value sets no cap",
    "options": [
     {
      "value": "low"
@@ -209,6 +221,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Change the model Claude Code starts with",
+   "typeText": "string, a model alias or full model ID",
    "default": "unset, so Claude Code uses your account's default model"
   },
   {
@@ -217,6 +230,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Map model IDs to your provider's IDs, such as Bedrock ARNs",
+   "typeText": "object mapping model ID to provider model ID",
    "default": "unset"
   },
   {
@@ -225,6 +239,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Choose which models the /model picker lists, in your own order and with your own labels",
+   "typeText": "object with an options array of rows and an optional replaceBuiltInOptions Boolean",
    "default": "unset, so the picker shows the built-in lineup"
   },
   {
@@ -233,6 +248,7 @@
    "scope": "Managed",
    "kind": "json",
    "summary": "Report spend at your organization's contracted rates instead of list price",
+   "typeText": "object with an optional multiplier and an optional overrides map",
    "default": "unset, so Claude Code reports list price unless a host application supplies a table"
   },
   {
@@ -241,6 +257,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Keep a saved effort level or auto-compact window per model, or cap one model's effort",
+   "typeText": "object mapping a model name to an object with any of these fields:",
    "default": "unset"
   },
   {
@@ -249,6 +266,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Change Claude's role, tone, and output format with an output style",
+   "typeText": "string, the name of a built-in or custom output style",
    "default": "unset, so Claude Code uses the default style"
   },
   {
@@ -257,6 +275,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Choose the prompt cache lifetime for the main conversation",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "5m"
@@ -273,6 +292,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "See summaries of Claude's thinking instead of a collapsed stub",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -289,6 +309,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Choose the prompt cache lifetime for subagents and other requests outside the main conversation",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "5m"
@@ -305,6 +326,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Switch models automatically or pause when a safety classifier flags a request",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -321,6 +343,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Have Claude plan a workflow for each substantive task without being asked",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -337,6 +360,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Make managed settings the only settings source of permission rules",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -353,6 +377,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Add your own allow and deny rules to the auto mode classifier",
+   "typeText": "object with environment, allow, soft_deny, and hard_deny arrays of prose rules, plus the classifyAllShell Boolean",
    "default": "unset, so the classifier uses only its built-in rules"
   },
   {
@@ -361,6 +386,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Send every shell command through the auto mode classifier, even ones a narrow allow rule matches",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -377,6 +403,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Remove auto mode from the permission mode cycle",
+   "typeText": "the string \"disable\"",
    "options": [
     {
      "value": "disable"
@@ -390,6 +417,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Set allow, ask, and deny rules and the default permission mode",
+   "typeText": "object with allow, ask, deny, additionalDirectories, blockReadsOutsideWorkingDirectories, blockWritesOutsideWorkingDirectories, defaultMode, denyInsteadOfPrompting, disableBypassPermissionsMode, and disableAutoMode",
    "default": "unset"
   },
   {
@@ -398,6 +426,7 @@
    "scope": "User, local, or managed",
    "kind": "boolean",
    "summary": "Let the auto mode classifier review shell commands in plan mode; set false to get prompts instead",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -414,6 +443,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Approve listed tool uses without a prompt",
+   "typeText": "array of permission rule strings",
    "default": "unset"
   },
   {
@@ -422,6 +452,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Prompt before listed tool uses",
+   "typeText": "array of permission rule strings",
    "default": "unset"
   },
   {
@@ -430,6 +461,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Block listed tool uses, including reads of files that hold secrets",
+   "typeText": "array of permission rule strings",
    "default": "unset"
   },
   {
@@ -438,6 +470,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Give Claude file access to directories outside the current one",
+   "typeText": "array of directory paths",
    "default": "unset"
   },
   {
@@ -446,6 +479,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Make the file tools refuse reads outside the working directories in every permission mode",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -462,6 +496,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Make the Write, Edit, and NotebookEdit tools refuse paths outside the working directories in every permission mode, apart from some of Claude Code's own files",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -478,6 +513,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Set the default permission mode for new sessions",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "default"
@@ -509,6 +545,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Deny tool calls that would wait on a permission prompt, so a session nobody is watching keeps working",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -525,6 +562,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Prevent anyone from entering bypassPermissions mode",
+   "typeText": "the string \"disable\"",
    "options": [
     {
      "value": "disable"
@@ -538,6 +576,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Skip the one-time notice Claude Code shows when you first enter auto mode yourself rather than through the built-in default",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -554,6 +593,7 @@
    "scope": "User, local, or managed",
    "kind": "boolean",
    "summary": "Skip the confirmation dialog before bypassPermissions mode",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -570,6 +610,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Isolate Bash commands from your filesystem and network on macOS, Linux, and WSL2",
+   "typeText": "object with enabled, failIfUnavailable, autoAllowBashIfSandboxed, excludedCommands, allowUnsandboxedCommands, enableWeakerNestedSandbox, enableWeakerNetworkIsolation, allowAppleEvents, allowNestedUserNamespaces, bwrapPath, socatPath, ignoreViolations, and ripgrep, plus the filesystem, network, and credentials objects",
    "default": "unset, so Claude Code runs commands without a sandbox"
   },
   {
@@ -578,6 +619,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn on Bash sandboxing on macOS, Linux, and WSL2",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -594,6 +636,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Refuse to start when the sandbox can't, instead of running unsandboxed, except in an Anthropic-hosted environment",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -610,6 +653,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Run sandboxed commands without a permission prompt",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -626,6 +670,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Name commands Claude Code can run outside the sandbox",
+   "typeText": "array of command patterns",
    "default": "unset, so no command is excluded"
   },
   {
@@ -634,6 +679,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Let Claude retry a blocked command outside the sandbox, or forbid it",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -650,6 +696,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Control which paths sandboxed commands can read and write",
+   "typeText": "object with allowWrite, denyWrite, denyRead, and allowRead arrays, plus the allowManagedReadPathsOnly and disabled Booleans",
    "default": "unset, so the default read and write boundaries apply"
   },
   {
@@ -658,6 +705,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Add paths sandboxed commands can write to",
+   "typeText": "array of path strings, using the sandbox path prefixes",
    "default": "unset, so sandboxed commands can write to the working directory, the per-user temp directory, directories you've added with --add-dir or /add-dir, and directories in permissions.additionalDirectories"
   },
   {
@@ -666,6 +714,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Block sandboxed commands from writing to specific paths",
+   "typeText": "array of path strings, using the sandbox path prefixes",
    "default": "unset"
   },
   {
@@ -674,6 +723,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Block sandboxed commands from reading specific paths",
+   "typeText": "array of path strings, using the sandbox path prefixes",
    "default": "unset, so sandboxed commands keep the default read access, which includes credential files such as ~/.aws/credentials"
   },
   {
@@ -682,6 +732,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Re-open reading inside a region denyRead blocks",
+   "typeText": "array of path strings, using the sandbox path prefixes",
    "default": "unset"
   },
   {
@@ -690,6 +741,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Honor allowRead entries only from managed settings",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -706,6 +758,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Turn off filesystem isolation while keeping network isolation",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -722,6 +775,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Silence violation reports for paths a command is expected to probe",
+   "typeText": "object mapping a command substring to an array of violation substrings, usually paths",
    "default": "unset, so every violation is reported"
   },
   {
@@ -730,6 +784,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Run the Linux sandbox inside an unprivileged container",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -746,6 +801,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Let gh, gcloud, and terraform verify TLS behind a MITM proxy inside the sandbox on macOS",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -762,6 +818,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Let sandboxed commands send Apple Events on macOS",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -778,6 +835,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Let sandboxed commands create user namespaces on Linux and WSL2",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -794,6 +852,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Use your own ripgrep binary inside the sandbox",
+   "typeText": "object with command, the path to the ripgrep binary, and optional args, an array of arguments to prepend",
    "default": "unset, so the sandbox uses the same ripgrep binary as Claude Code. That is the bundled binary unless you set USE_BUILTIN_RIPGREP to 0"
   },
   {
@@ -802,6 +861,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "Point the sandbox at a bubblewrap binary outside PATH",
+   "typeText": "string, an absolute path; Claude Code drops a relative path and falls back to PATH lookup",
    "default": "unset, so Claude Code finds bwrap on PATH"
   },
   {
@@ -810,6 +870,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "Point the sandbox proxy at a socat binary outside PATH",
+   "typeText": "string, an absolute path; Claude Code drops a relative path and falls back to PATH lookup",
    "default": "unset, so Claude Code finds socat on PATH"
   },
   {
@@ -818,6 +879,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Hide or mask credential files and variables inside the sandbox",
+   "typeText": "object with files, envVars, allowPlaintextInject, awsPairs, and sigv4",
    "default": "unset, so no credentials are protected"
   },
   {
@@ -826,6 +888,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Block or mask reads of a credential file inside the sandbox",
+   "typeText": "array of objects, each with path and a mode of \"deny\" or \"mask\", plus the optional mask fields for files",
    "default": "unset, so no credential files are protected"
   },
   {
@@ -834,6 +897,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Unset or mask an environment variable inside the sandbox",
+   "typeText": "array of objects, each with name and a mode of \"deny\" or \"mask\", plus the optional mask fields for environment variables",
    "default": "unset, so no environment variables are protected"
   },
   {
@@ -842,6 +906,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Let masked credentials reach plain HTTP services on trusted test networks",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -858,6 +923,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Link custom-named AWS key variables into one credential for re-signing",
+   "typeText": "array of objects, each with accessKeyIdVar, secretAccessKeyVar, and optionally sessionTokenVar, naming sandbox.credentials.envVars entries",
    "default": "unset, so only the conventional trio is paired"
   },
   {
@@ -866,6 +932,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Choose whether streaming, presigned, or SigV4A AWS requests fail or pass through",
+   "typeText": "object with streaming, presigned, and sigv4a, each one of:",
    "default": "unset, so every form is \"deny\""
   },
   {
@@ -874,6 +941,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Control which hosts, ports, and sockets sandboxed commands reach",
+   "typeText": "object with the sub-keys below",
    "default": "unset, so no domains are pre-allowed and your permission mode decides what happens to each new host"
   },
   {
@@ -882,6 +950,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "List Unix socket paths sandboxed commands can use on macOS",
+   "typeText": "array of strings, each a socket path",
    "default": "unset, so the macOS sandbox blocks every Unix socket"
   },
   {
@@ -890,6 +959,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Let sandboxed commands connect to every Unix socket",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -906,6 +976,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Let sandboxed commands listen on network ports and connect to localhost on macOS",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -922,6 +993,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Let macOS sandboxed tools like the iOS Simulator or Playwright reach their XPC services",
+   "typeText": "array of strings, each a service name; a single trailing * matches a prefix, and \"*\" alone matches every service",
    "default": "unset"
   },
   {
@@ -930,6 +1002,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Pre-allow domains so sandboxed commands don't prompt for them",
+   "typeText": "array of strings, each a domain, wildcard pattern, or IP literal, with an optional :port suffix",
    "default": "unset, so your permission mode decides what happens to each new host"
   },
   {
@@ -938,6 +1011,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Block domains for sandboxed commands, even inside an allowed wildcard",
+   "typeText": "array of strings, each a domain, wildcard pattern, or IP literal, with an optional :port suffix",
    "default": "unset"
   },
   {
@@ -946,6 +1020,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Deny hosts outside the allowlist instead of prompting",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -962,6 +1037,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Lock the network allowlist to managed settings",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -978,6 +1054,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Route sandbox HTTP traffic through your own proxy",
+   "typeText": "number, a local TCP port",
    "default": "unset, so Claude Code runs its own proxy"
   },
   {
@@ -986,6 +1063,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Route sandbox SOCKS traffic through your own proxy",
+   "typeText": "number, a local TCP port",
    "default": "unset, so Claude Code runs its own proxy"
   },
   {
@@ -994,6 +1072,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Have the sandbox proxy terminate TLS so it can read HTTPS requests",
+   "typeText": "object with optional caCertPath and caKeyPath strings, each a file path",
    "default": "unset, so the proxy doesn't terminate or inspect TLS"
   },
   {
@@ -1002,6 +1081,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn automatic compaction off or on",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1018,6 +1098,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Set how full the context gets before Claude Code compacts",
+   "typeText": "number of tokens, at least 100000. Claude Code caps the value at your model's context window; the models overview lists each model's window",
    "default": "unset, so Claude Code picks a window tuned for your model"
   },
   {
@@ -1026,6 +1107,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Store auto memory in a directory you choose",
+   "typeText": "string, an absolute or ~/-prefixed directory path",
    "default": "unset, so Claude Code uses ~/.claude/projects/<project>/memory/"
   },
   {
@@ -1034,6 +1116,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn auto memory off or on",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1050,6 +1133,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Set how much of a successful command's output Claude receives inline",
+   "typeText": "number of characters, a positive integer. Claude Code clamps the value into the range 4000 to 128000",
    "default": "unset, so Claude receives up to 30,000 characters inline"
   },
   {
@@ -1058,6 +1142,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "Inject organization-wide CLAUDE.md instructions from managed settings",
+   "typeText": "string, the text of a CLAUDE.md file; write it as you would the file, Markdown included, with line breaks as \\n",
    "default": "unset"
   },
   {
@@ -1066,6 +1151,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Skip specific CLAUDE.md files when memory loads",
+   "typeText": "array of strings, each a glob pattern or absolute path",
    "default": "unset, so Claude Code loads every CLAUDE.md it finds"
   },
   {
@@ -1074,6 +1160,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Set environment variables for every session and its subprocesses",
+   "typeText": "object mapping variable names to string values",
    "default": "unset"
   },
   {
@@ -1082,6 +1169,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off or on the file snapshots that /rewind restores",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1098,6 +1186,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Stop Claude Code from compacting a long conversation that you've stepped away from",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1114,6 +1203,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Choose where plan mode writes plan files",
+   "typeText": "string, a path relative to the project root",
    "default": "unset, so Claude Code uses ~/.claude/plans"
   },
   {
@@ -1122,6 +1212,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Reserve more or less context for the skill listing",
+   "typeText": "number, a fraction greater than 0 and at most 1",
    "default": "0.01, which reserves 1% of the context window"
   },
   {
@@ -1130,6 +1221,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Cap each skill's description length in the skill listing",
+   "typeText": "number of characters, a positive integer",
    "default": "1536"
   },
   {
@@ -1146,6 +1238,7 @@
    "scope": "User or managed",
    "kind": "enum",
    "summary": "Let an unanswered question auto-continue after idle time",
+   "typeText": "string, one of \"60s\", \"5m\", \"10m\", or \"never\"",
    "options": [
     {
      "value": "60s"
@@ -1168,6 +1261,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Wait in the open session and continue the task automatically after a claude.ai usage limit resets",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1184,6 +1278,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Follow new output to the bottom in fullscreen rendering",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1200,6 +1295,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Render screen-reader friendly output",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1216,6 +1312,7 @@
    "scope": "User or managed",
    "kind": "boolean",
    "summary": "Record the files that changed while a Bash command ran in every permission mode",
+   "typeText": "Boolean",
    "default": "unset, so Claude Code records changes in auto mode and bypassPermissions mode when it directs Claude to edit files through Bash"
   },
   {
@@ -1224,6 +1321,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Show your organization's announcements at startup",
+   "typeText": "array of strings",
    "default": "unset, so no announcement shows"
   },
   {
@@ -1232,6 +1330,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Choose whether Bash or PowerShell runs the shell commands you type with the ! prefix",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "bash"
@@ -1248,6 +1347,7 @@
    "scope": "User or managed",
    "kind": "enum",
    "summary": "Set how long Claude Code waits for Remote Control or an SDK host to answer a forwarded dialog before it cancels the dialog",
+   "typeText": "string, one of \"60s\", \"5m\", \"10m\", or \"never\", which disables the deadline",
    "options": [
     {
      "value": "60s"
@@ -1270,6 +1370,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Use vim key bindings in the input prompt",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "normal"
@@ -1286,6 +1387,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off :shortcode: emoji suggestions and replacement in the prompt input",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1302,6 +1404,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Supply @ file autocomplete from your own command",
+   "typeText": "object with type, always \"command\", and command, the shell command to run",
    "default": "unset, so Claude Code uses the built-in file suggestion"
   },
   {
@@ -1310,6 +1413,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Make issue or review IDs in output into clickable links below the input box",
+   "typeText": "array of objects, each with type set to \"regex\", a pattern regex, a url template, and an optional label; {name} placeholders in url and label are filled from named capture groups in pattern",
    "default": "unset, so no badges render"
   },
   {
@@ -1318,6 +1422,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Deprecated and has no effect; the word-editing shortcuts always follow readline conventions",
+   "typeText": "string, \"classic\" or \"readline\"",
    "options": [
     {
      "value": "classic"
@@ -1334,6 +1439,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Cap how wide the prose in Claude's responses runs in a wide terminal",
+   "typeText": "number of terminal columns, a whole number, minimum 40. Claude Code ignores any other value",
    "default": "unset, so prose wraps at the terminal edge"
   },
   {
@@ -1342,6 +1448,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Reduce or turn off spinner, shimmer, and flash animations",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1358,6 +1465,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Hide the grayed-out prompt suggestions in the input box",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1374,6 +1482,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Keep gitignored files out of the @ file picker",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1390,6 +1499,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Stop Claude from responding after a ! shell command runs",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1406,6 +1516,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Show a \"clear context\" option on the plan accept screen",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1422,6 +1533,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Hide the \"Cooked for\" duration after each response",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1438,6 +1550,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Underline misspelled words in the prompt input with a spell checker you install",
+   "typeText": "object with enabled (Boolean), checker (\"aspell\", \"hunspell\", \"ispell\", or \"auto\"), language (string, passed to the checker as its dictionary name), and color (string, a terminal color name, #rrggbb, rgb(r,g,b), ansi256(n), or ansi:<name>)",
    "default": "unset, so spell checking is off; checker defaults to \"auto\", the first of the three found on PATH; language defaults to the checker's own dictionary; color defaults to the theme's error color"
   },
   {
@@ -1446,6 +1559,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Hide tips in the spinner while Claude works",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1462,6 +1576,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Add your own tips to the spinner rotation, or replace the built-in tips",
+   "typeText": "object with tips, tipsFile, label, and excludeDefault fields, each optional",
    "default": "unset, so Claude Code shows only the built-in tips"
   },
   {
@@ -1470,6 +1585,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Add or replace the verbs shown while a turn runs",
+   "typeText": "object with a verbs array of strings and mode, one of:",
    "default": "unset, so Claude Code uses the built-in verbs"
   },
   {
@@ -1478,6 +1594,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Run your own command to render a status line below the prompt",
+   "typeText": "object with type set to \"command\" and a command string, plus optional padding as a number of characters, refreshInterval as a number of seconds, minimum 1, and hideVimModeIndicator as a Boolean",
    "default": "unset, so no status line"
   },
   {
@@ -1486,6 +1603,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off syntax highlighting in diffs and code blocks",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1502,6 +1620,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Hide the terminal progress bar in terminals that support it",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1518,6 +1637,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Stop /rename and --name from changing the terminal tab title",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1534,6 +1654,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Pick the interface color theme, built-in or custom",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "auto"
@@ -1568,6 +1689,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Show the times in the interface on a 12-hour or 24-hour clock, in UTC, or with a strftime pattern",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "auto"
@@ -1590,6 +1712,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Show the times in the interface in a time zone other than your system's",
+   "typeText": "string, an IANA time zone name. When Claude Code doesn't recognize the name, it uses your system time zone",
    "default": "unset, so times show in your system time zone"
   },
   {
@@ -1598,6 +1721,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Choose the fullscreen or classic terminal renderer",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "default"
@@ -1614,6 +1738,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Show full tool output instead of truncated summaries; viewMode takes precedence when both are set",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1630,6 +1755,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Start every session in default, verbose, or focus view",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "default"
@@ -1649,6 +1775,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Map a two-key INSERT-mode sequence such as jj to Escape",
+   "typeText": "object mapping a two-character sequence to \"<Esc>\"",
    "default": "unset"
   },
   {
@@ -1657,6 +1784,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Turn on voice dictation and pick hold or tap mode",
+   "typeText": "object with enabled as a Boolean, autoSubmit as a Boolean that applies in hold mode only, and mode, one of:",
    "default": "unset, so dictation is off; when enabled is true and mode is unset, Claude Code uses \"hold\""
   },
   {
@@ -1665,6 +1793,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn on voice dictation with the older single-key form",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1681,6 +1810,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off mouse-wheel acceleration in fullscreen rendering",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1697,6 +1827,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Customize the attribution Claude Code adds to commits and pull requests",
+   "typeText": "object with commit and pr strings and a sessionUrl Boolean, or false to turn off all three. The false value requires Claude Code v2.1.281 or later; earlier versions reject it and skip the whole user, project, or local settings file that holds it",
    "default": "unset, so Claude Code uses the standard attribution shown under each sub-key"
   },
   {
@@ -1705,6 +1836,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Deprecated; use attribution to hide or change commit and PR attribution",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1721,6 +1853,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Remove the built-in commit and PR instructions from Claude's context",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1737,6 +1870,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Point PR links at an internal code-review tool instead of github.com",
+   "typeText": "string, a URL template using any of the five placeholders",
    "default": "unset"
   },
   {
@@ -1745,6 +1879,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Change or hide the trailer Claude Code adds to commits",
+   "typeText": "string",
    "default": "unset, so Claude Code adds Co-Authored-By: <name> <noreply@anthropic.com>. The name is the model in use when the commit is made, such as Claude Sonnet 5. When a subagent makes the commit, the trailer names the subagent's model."
   },
   {
@@ -1753,6 +1888,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Change or hide the attribution line in pull request descriptions",
+   "typeText": "string",
    "default": "unset, so Claude Code adds 🤖 Generated with Claude Code"
   },
   {
@@ -1761,6 +1897,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Omit the claude.ai session link from cloud and Remote Control commits",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1777,6 +1914,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Limit which URLs HTTP hooks can target",
+   "typeText": "array of URL patterns, with * as a wildcard",
    "default": "unset, so any URL is allowed"
   },
   {
@@ -1785,6 +1923,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Run only the hooks your organization deploys",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1801,6 +1940,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off hooks, a custom status line, and a custom @ file suggestion command at once",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1817,6 +1957,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn dynamic workflows off for everyone; use enableWorkflows for yourself",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1833,6 +1974,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn dynamic workflows on or off against your plan's default",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1849,6 +1991,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Run your own commands as hooks at points in Claude Code's lifecycle",
+   "typeText": "object keyed by hook event; each value is an array of { \"matcher\", \"hooks\" } groups whose hooks entries have a type of \"command\", \"prompt\", \"agent\", \"http\", or \"mcp_tool\"",
    "default": "unset, so no hooks run"
   },
   {
@@ -1857,6 +2000,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Limit which env vars HTTP hooks can put in headers",
+   "typeText": "array of environment variable names",
    "default": "unset, so each hook's own allowedEnvVars list applies"
   },
   {
@@ -1865,6 +2009,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Let the word ultracode in a prompt start a workflow; set false to type it without starting one",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1881,6 +2026,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Set the agent count Claude aims for in dynamic workflows",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "unrestricted"
@@ -1903,6 +2049,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off the skills and workflows included with Claude Code",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1919,6 +2066,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Stop skills and custom commands from running inline shell",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -1935,6 +2083,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Hide or collapse a skill without editing its SKILL.md",
+   "typeText": "object mapping skill name to one of:",
    "default": "unset, so every skill is \"on\""
   },
   {
@@ -1943,6 +2092,7 @@
    "scope": "User, local, or managed",
    "kind": "boolean",
    "summary": "Stop loading the skills enabled on your claude.ai account and stop downloading new ones",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "false"
@@ -1959,6 +2109,7 @@
    "scope": "User, local, or managed",
    "kind": "boolean",
    "summary": "Stop loading the plugins enabled on your claude.ai account and stop downloading new ones",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "false"
@@ -1975,6 +2126,7 @@
    "scope": "Managed",
    "kind": "json",
    "summary": "Replace the default allowlist of channel plugins that can push messages",
+   "typeText": "array of objects, each with marketplace and plugin strings. An entry can instead be a \"plugin@marketplace\" string such as \"telegram@claude-plugins-official\", which Claude Code treats as the equivalent object. The string form requires Claude Code v2.1.267 or later; earlier versions reject the whole allowedChannelPlugins value when it contains one",
    "default": "unset, so Claude Code uses the default Anthropic allowlist"
   },
   {
@@ -1983,6 +2135,7 @@
    "scope": "Managed",
    "kind": "json",
    "summary": "Block plugin marketplace sources for your organization",
+   "typeText": "array of marketplace source objects, in the same forms as strictKnownMarketplaces",
    "default": "unset, so no marketplace is blocked"
   },
   {
@@ -1991,6 +2144,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Allow channels for your organization",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2007,6 +2161,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Block plugins that install by running a marketplace-declared command",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2023,6 +2178,7 @@
    "scope": "Managed",
    "kind": "stringList",
    "summary": "Choose which marketplaces can surface plugin install suggestions in /plugin",
+   "typeText": "array of marketplace names",
    "default": "unset, so no marketplace-declared suggestions surface"
   },
   {
@@ -2031,6 +2187,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "Add your own text to the plugin trust warning",
+   "typeText": "string",
    "default": "unset, so Claude Code shows the standard warning alone"
   },
   {
@@ -2039,6 +2196,7 @@
    "scope": "Managed",
    "kind": "json",
    "summary": "Allowlist the marketplace sources users can add and install from",
+   "typeText": "array of marketplace source objects; see Allowed source types",
    "default": "unset, so users can add any marketplace. An empty array is a complete lockdown that blocks every marketplace source, including the official Anthropic marketplace"
   },
   {
@@ -2047,6 +2205,7 @@
    "scope": "Managed",
    "kind": "stringList",
    "summary": "Block skills, agents, hooks, and MCP servers from user and project sources",
+   "typeText": "true to lock all of them, or an array naming the ones to lock, from \"skills\", \"agents\", \"hooks\", and \"mcp\"",
    "default": "unset, so nothing is locked"
   },
   {
@@ -2055,6 +2214,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Turn individual plugins on or off per scope",
+   "typeText": "object mapping plugin-name@marketplace-name to a Boolean",
    "default": "unset"
   },
   {
@@ -2063,6 +2223,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Register marketplaces for a repository or an organization",
+   "typeText": "object mapping a marketplace name to an object with a source object and an optional autoUpdate Boolean",
    "default": "unset"
   },
   {
@@ -2071,6 +2232,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Store the answers you gave a plugin's configuration dialog",
+   "typeText": "object mapping a plugin ID to an object with an options field, mapping each option name to a string, number, Boolean, or array of strings, and an optional mcpServers field holding per-server user configuration values in the same shape",
    "default": "unset"
   },
   {
@@ -2079,6 +2241,7 @@
    "scope": "User or managed",
    "kind": "stringList",
    "summary": "Run your organization's mods before every mod a user installs",
+   "typeText": "array of plugin-name@marketplace-name strings",
    "default": "unset"
   },
   {
@@ -2087,6 +2250,7 @@
    "scope": "User or managed",
    "kind": "stringList",
    "summary": "Run your organization's mods after every mod a user installs",
+   "typeText": "array of plugin-name@marketplace-name strings",
    "default": "unset"
   },
   {
@@ -2095,6 +2259,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Load the claude.ai connectors Claude Code fetches itself alongside a deployed managed-mcp.json",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2111,6 +2276,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Let the built-in Claude in Chrome server run alongside a deployed managed-mcp.json",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2127,6 +2293,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Allowlist which MCP servers users can add",
+   "typeText": "array of objects, each with exactly one key. Use serverName, a string limited to letters, numbers, hyphens, and underscores; serverCommand, an array of the command and its arguments matched exactly; or serverUrl, a URL pattern with * wildcards",
    "default": "unset, so the deniedMcpServers setting and other MCP restrictions decide which servers are blocked; an empty merged list blocks every server users add"
   },
   {
@@ -2135,6 +2302,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Make the managed MCP allowlist the only one that applies",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2151,6 +2319,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Block specific MCP servers by URL, command, or name",
+   "typeText": "array of objects, each with exactly one key: serverName, a string, so a claude.ai connector's display name such as \"claude.ai Slack\" works; serverCommand, an array of the command and its arguments matched exactly; or serverUrl, a URL pattern with * wildcards",
    "default": "unset, so no server is blocked; an empty array also blocks nothing"
   },
   {
@@ -2159,6 +2328,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "Choose where the managed MCP lists apply to servers added in the desktop app",
+   "typeText": "string",
    "default": "unset, which counts as \"code\""
   },
   {
@@ -2167,6 +2337,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Turn skills from MCP servers other than connectors on or off for your organization",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2183,6 +2354,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off claude.ai connectors so Claude Code doesn't fetch them",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2199,6 +2371,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Reject specific servers from a project's .mcp.json",
+   "typeText": "array of strings, the server names as they appear in .mcp.json",
    "default": "unset"
   },
   {
@@ -2207,6 +2380,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Approve every server in project .mcp.json files without a prompt",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2223,6 +2397,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Approve specific servers from a project's .mcp.json",
+   "typeText": "array of strings, the server names as they appear in .mcp.json",
    "default": "unset"
   },
   {
@@ -2231,6 +2406,7 @@
    "scope": "Managed",
    "kind": "json",
    "summary": "Provide remote MCP servers to every user alongside the ones they add",
+   "typeText": "object keyed by server name. Each entry has the .mcp.json shape for an http or sse server: a required https:// url, and optionally headers, oauth, and the other HTTP and SSE options. Claude Code drops entries that fail validation, and What an entry can contain lists the conditions",
    "default": "unset, so managed settings provide no servers"
   },
   {
@@ -2239,6 +2415,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Start sessions as a named subagent with its prompt, tools, and model",
+   "typeText": "string, the name of a built-in or custom agent",
    "default": "unset"
   },
   {
@@ -2247,6 +2424,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Choose whether Claude Code delivers messages from your other sessions, shows a notice without delivering them, or refuses them",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "accept"
@@ -2266,6 +2444,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off background agents and agent view",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2282,6 +2461,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Ask you before Claude messages one of your sessions on another machine",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2298,6 +2478,7 @@
    "scope": "User or managed",
    "kind": "string",
    "summary": "Run Claude Code's background processes through a corporate launcher on macOS and Linux",
+   "typeText": "string, the launcher command as an argv prefix, such as an absolute path with optional arguments",
    "default": "unset, so background processes start unwrapped"
   },
   {
@@ -2306,6 +2487,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Choose how agent team teammates display",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "in-process"
@@ -2328,6 +2510,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Configure how Claude Code creates git worktrees",
+   "typeText": "object with baseRef, symlinkDirectories, sparsePaths, and bgIsolation",
    "default": "unset"
   },
   {
@@ -2336,6 +2519,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Branch new worktrees from the remote default branch or your local HEAD",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "fresh"
@@ -2352,6 +2536,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Symlink large directories into each worktree instead of duplicating them",
+   "typeText": "array of strings, directory paths relative to the repository root",
    "default": "unset, so Claude Code symlinks no directories"
   },
   {
@@ -2360,6 +2545,7 @@
    "scope": "Any file",
    "kind": "stringList",
    "summary": "Check out only the directories you need in each worktree",
+   "typeText": "array of strings, directory paths relative to the repository root",
    "default": "unset, so each worktree checks out the whole tree"
   },
   {
@@ -2368,6 +2554,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Let background sessions edit the working copy without a worktree",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "worktree"
@@ -2384,6 +2571,7 @@
    "scope": "User",
    "kind": "string",
    "summary": "Choose where Desktop SSH sessions create their worktrees on a remote machine",
+   "typeText": "string, an absolute path or one that starts with ~/",
    "default": "unset, so worktrees go inside the project"
   },
   {
@@ -2392,6 +2580,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Let Claude send a push notification to your phone when it decides to",
+   "typeText": "Boolean",
    "default": "unset, so Claude Code uses the value saved to your account, or false if none is saved"
   },
   {
@@ -2400,6 +2589,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off the session recap shown when you come back to the terminal",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2416,6 +2606,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Deprecated; use enableArtifact to turn the Artifact tool off",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2432,6 +2623,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Stop Claude Code from registering the claude-cli:// handler",
+   "typeText": "the string \"disable\"",
    "options": [
     {
      "value": "disable"
@@ -2445,6 +2637,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Turn off Desktop Code sessions that run on the device, leaving SSH to other hosts and cloud",
+   "typeText": "Boolean. Use the JSON Boolean true.",
    "options": [
     {
      "value": "true"
@@ -2461,6 +2654,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn off Remote Control everywhere it can start",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2477,6 +2671,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Turn off scripts in HTML files that people open in the desktop app's SSH and WSL sessions",
+   "typeText": "Boolean; only the JSON Boolean true takes effect",
    "options": [
     {
      "value": "true"
@@ -2493,6 +2688,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Turn the Artifact tool off with a false in any file; no file can turn it back on",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "false"
@@ -2509,6 +2705,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Get a push notification when Claude is waiting on you",
+   "typeText": "Boolean",
    "default": "unset, so Claude Code uses the value saved to your account"
   },
   {
@@ -2517,6 +2714,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Choose a terminal bell or desktop notification for task completion",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "auto"
@@ -2548,6 +2746,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Pick the default cloud environment for claude --cloud; a self-hosted ccpool_ ID is read only from user and managed settings and --settings",
+   "typeText": "string, an environment ID such as env_... or ccpool_...",
    "default": "unset, so Claude Code uses the Anthropic-hosted environment when your list has one, and otherwise the first environment in your list that isn't a Remote Control bridge environment, or the first environment when every one is a bridge environment"
   },
   {
@@ -2556,6 +2755,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Connect Remote Control automatically when a session starts",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2572,6 +2772,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Add SSH connections to the Desktop environment selector",
+   "typeText": "array of objects, each with required id, name, and sshHost and optional sshPort and sshIdentityFile",
    "default": "unset"
   },
   {
@@ -2580,6 +2781,7 @@
    "scope": "Managed",
    "kind": "stringList",
    "summary": "Limit which hosts Desktop SSH sessions can reach",
+   "typeText": "array of hostname patterns",
    "default": "unset, so any host is allowed. With a third-party provider, SSH sessions are off by default. To turn them on, see Enable SSH remote sessions."
   },
   {
@@ -2588,6 +2790,7 @@
    "scope": "User or managed",
    "kind": "json",
    "summary": "Add SSH connections whose host comes from a command to the Desktop environment selector",
+   "typeText": "array of objects, each with required id, name, and command and optional sshIdentityFile and startDirectory. Desktop doesn't read command as shell syntax, so pipes and variables don't work: write it as a program and its arguments.",
    "default": "unset"
   },
   {
@@ -2596,6 +2799,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "List the Enterprise Admin Console organizations whose settings a machine accepts",
+   "typeText": "string, one UUID, or array of strings, several UUIDs",
    "default": "unset"
   },
   {
@@ -2604,6 +2808,7 @@
    "scope": "Managed",
    "kind": "stringList",
    "summary": "Limit which API providers a machine may use",
+   "typeText": "array of strings, each one of:",
    "default": "unset, so any provider can be used"
   },
   {
@@ -2612,6 +2817,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Generate the API credential with your own command",
+   "typeText": "string, a shell command line",
    "default": "unset, so Claude Code doesn't run a helper"
   },
   {
@@ -2620,6 +2826,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Refresh expired Bedrock credentials in .aws with your own command",
+   "typeText": "string, a shell command line",
    "default": "unset, so Claude Code doesn't refresh AWS credentials for you"
   },
   {
@@ -2628,6 +2835,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Supply Bedrock credentials as JSON from your own command",
+   "typeText": "string, a shell command line",
    "default": "unset, so Claude Code uses the ambient AWS credential chain"
   },
   {
@@ -2636,6 +2844,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Require a claude.ai login on Anthropic's API, or an Enterprise Admin Console sign-in",
+   "typeText": "Boolean",
    "default": "unset"
   },
   {
@@ -2644,6 +2853,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Restrict login to claude.ai, Claude Console, or a cloud gateway",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "claudeai"
@@ -2663,6 +2873,7 @@
    "scope": "User or managed",
    "kind": "string",
    "summary": "Set the gateway URL the login screen connects to",
+   "typeText": "string, a full URL including the scheme",
    "default": "unset, so the Cloud gateway screen shows an error telling people to contact their IT administrator"
   },
   {
@@ -2671,6 +2882,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Pin claude.ai logins to your organization; only managed settings enforce it",
+   "typeText": "string, one UUID, or array of strings, several UUIDs",
    "default": "unset, so any organization can log in"
   },
   {
@@ -2679,6 +2891,7 @@
    "scope": "Managed",
    "kind": "stringList",
    "summary": "Let /login reach a cloud gateway on public IPv4 space your organization uses internally",
+   "typeText": "array of strings, at most four IPv4 CIDR blocks, each /8 to /32, not overlapping one another, and none overlapping private space.",
    "default": "unset, so /login accepts only gateways on private addresses"
   },
   {
@@ -2687,6 +2900,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Refresh Google Cloud credentials with your own command",
+   "typeText": "string, a shell command line",
    "default": "unset, so Claude Code's credential error tells you to run gcloud auth application-default login yourself"
   },
   {
@@ -2695,6 +2909,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Generate rotating OpenTelemetry headers with your own command",
+   "typeText": "string, an executable path or a shell command line",
    "default": "unset, so Claude Code adds no helper-generated headers"
   },
   {
@@ -2703,6 +2918,7 @@
    "scope": "Any file",
    "kind": "enum",
    "summary": "Follow the stable release channel instead of latest",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "latest"
@@ -2719,6 +2935,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Keep auto-updates from installing anything below a version",
+   "typeText": "string, a version number such as \"2.1.323\"; a value that isn't a valid version is ignored",
    "default": "unset, so updates can install any version the channel offers"
   },
   {
@@ -2727,6 +2944,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "Refuse to start on a version newer than your organization allows",
+   "typeText": "string, a version number such as \"2.1.150\"; a value that isn't a valid version is ignored",
    "default": "unset, so no ceiling applies"
   },
   {
@@ -2735,6 +2953,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "Refuse to start on a version older than your organization requires",
+   "typeText": "string, a version number such as \"2.1.150\"; a value that isn't a valid version is ignored",
    "default": "unset, so no floor applies"
   },
   {
@@ -2743,6 +2962,7 @@
    "scope": "Managed",
    "kind": "enum",
    "summary": "Keep Claude's tools off external pages in the desktop Browser pane",
+   "typeText": "string, \"disabled\"; the desktop app also accepts \"disable\", in either case",
    "options": [
     {
      "value": "disabled"
@@ -2759,6 +2979,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Limit the desktop Browser pane to localhost for people and Claude",
+   "typeText": "Boolean; only the JSON Boolean true takes effect",
    "options": [
     {
      "value": "true"
@@ -2775,6 +2996,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Block Claude's tools in the desktop iOS Simulator pane",
+   "typeText": "Boolean; only the JSON Boolean true takes effect",
    "options": [
     {
      "value": "true"
@@ -2791,6 +3013,7 @@
    "scope": "Any file",
    "kind": "string",
    "summary": "Name the claude.ai Project your usage is reported under",
+   "typeText": "string, a Project UUID or a Project ID, or a billing group on a Claude apps gateway",
    "default": "unset, so your usage is reported under your organization's default Project, if an administrator set one with attributionProjectPolicy"
   },
   {
@@ -2799,6 +3022,7 @@
    "scope": "Managed",
    "kind": "json",
    "summary": "Set your organization's default Project for usage reports",
+   "typeText": "object with one field:",
    "default": "none"
   },
   {
@@ -2807,6 +3031,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Choose how many days Claude Code keeps transcripts before deleting them",
+   "typeText": "number of days, a whole number, minimum 1",
    "default": "30"
   },
   {
@@ -2815,6 +3040,7 @@
    "scope": "User or managed",
    "kind": "number",
    "summary": "Set an age limit in days for Claude Desktop and Cowork transcripts",
+   "typeText": "number of days, a whole number, minimum 0",
    "default": "0, which sets no age limit"
   },
   {
@@ -2823,6 +3049,7 @@
    "scope": "User or managed",
    "kind": "enum",
    "summary": "Control whether Claude queues feedback drafts for you to review",
+   "typeText": "string, one of \"notify\", \"quiet\", or \"off\"",
    "options": [
     {
      "value": "notify"
@@ -2842,6 +3069,7 @@
    "scope": "Any file",
    "kind": "number",
    "summary": "Change how often the session quality survey appears",
+   "typeText": "number between 0 and 1",
    "default": "unset, so Claude Code uses the rate Anthropic sets remotely, or its built-in rate of 0.005 on Amazon Bedrock, Google Cloud's Agent Platform, and Microsoft Foundry, which don't receive remote configuration"
   },
   {
@@ -2850,6 +3078,7 @@
    "scope": "Any file",
    "kind": "boolean",
    "summary": "Skip the WebFetch hostname check when Anthropic is unreachable",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2866,6 +3095,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Reject the CLI flags that sideload plugins, subagents, and MCP servers",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2882,6 +3112,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "On Windows, stop Claude Code from splitting a long Bash command into multiple arguments",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2898,6 +3129,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Block startup until server-managed settings are freshly fetched",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2914,6 +3146,7 @@
    "scope": "Managed",
    "kind": "enum",
    "summary": "Compose every managed source you deploy instead of using the highest-priority one alone",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "first-wins"
@@ -2930,6 +3163,7 @@
    "scope": "Managed",
    "kind": "enum",
    "summary": "Apply or drop restrictions an SDK or IDE host passes when you deploy managed settings",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "first-wins"
@@ -2946,6 +3180,7 @@
    "scope": "Managed",
    "kind": "json",
    "summary": "Run an executable that computes managed settings at startup",
+   "typeText": "object with path, timeoutMs, and refreshIntervalMs",
    "default": "unset, so no helper runs"
   },
   {
@@ -2954,6 +3189,7 @@
    "scope": "Managed",
    "kind": "string",
    "summary": "Name the helper executable Claude Code runs",
+   "typeText": "string, an absolute path in normalized form, without . or .. segments; on Windows, a drive-letter or UNC path that ends in .exe",
    "default": "none; required when policyHelper is set"
   },
   {
@@ -2962,6 +3198,7 @@
    "scope": "Managed",
    "kind": "number",
    "summary": "Set how long Claude Code waits for the helper",
+   "typeText": "integer, milliseconds, minimum 1000",
    "default": "10000"
   },
   {
@@ -2970,6 +3207,7 @@
    "scope": "Managed",
    "kind": "number",
    "summary": "Re-run the helper in the background on an interval",
+   "typeText": "integer, milliseconds: 0 to disable refresh, otherwise at least 60000",
    "default": "unset, so Claude Code runs the helper once at startup"
   },
   {
@@ -2978,6 +3216,7 @@
    "scope": "Managed",
    "kind": "boolean",
    "summary": "Have WSL read managed settings from the Windows policy chain",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -2994,6 +3233,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Connect to a running VS Code or JetBrains IDE automatically from an external terminal",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3010,6 +3250,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Let /ide install the IDE extension from an external terminal",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3026,6 +3267,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Turn on Chrome integration when a session starts, in the interactive CLI and the VS Code extension",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3042,6 +3284,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Make /copy copy the full response without showing the picker",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3058,6 +3301,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Turn off automatic copying of text you select with the mouse in fullscreen rendering and agent view",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3074,6 +3318,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Open agent view instead of a new conversation when you run claude with no arguments",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3090,6 +3335,7 @@
    "scope": "Global config",
    "kind": "enum",
    "summary": "Choose whether Claude's proposed file changes open in the VS Code or JetBrains diff viewer or stay in the terminal",
+   "typeText": "string, one of:",
    "options": [
     {
      "value": "auto"
@@ -3106,6 +3352,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Show Claude's last response as comments when you press Ctrl+G to edit",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3122,6 +3369,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Turn off the ← shortcut that backgrounds the session and opens agent view",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3138,6 +3386,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Removed in v2.1.257, together with the Ctrl+E command explanation on shell permission prompts",
+   "typeText": "Boolean",
    "default": "true",
    "removed": true
   },
@@ -3147,6 +3396,7 @@
    "scope": "Global config",
    "kind": "boolean",
    "summary": "Turn off the prompt footer's PR review status badge and the pull request check behind it",
+   "typeText": "Boolean",
    "options": [
     {
      "value": "true"
@@ -3163,6 +3413,7 @@
    "scope": "Global config",
    "kind": "string",
    "summary": "Removed in v2.1.234; see Specify teammates and models for how Claude Code picks a teammate's model",
+   "typeText": "string, a model alias or full model ID, or null",
    "default": "unset",
    "removed": true
   },

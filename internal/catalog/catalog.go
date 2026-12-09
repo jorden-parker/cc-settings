@@ -158,7 +158,6 @@ func (c Catalog) Slim() Catalog {
 	for _, setting := range c.Settings {
 		setting.Description = ""
 		setting.Example = ""
-		setting.TypeText = ""
 		if len(setting.Options) > 0 {
 			bare := make([]Option, len(setting.Options))
 			for index, option := range setting.Options {
