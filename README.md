@@ -233,7 +233,8 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `←` `→`, `↑` `↓` | select a segment, select a line |
 | `a`, `d` | add a segment after the selection, delete the selection |
 | `/` | search the segments you can add, by name or by data field such as `added_dirs` |
-| `shift+←` `shift+→` | move the segment |
+| `shift+←` `shift+→` | move the segment within its line |
+| `shift+↑` `shift+↓` | move the segment to the line above or below |
 | `n` | add a line |
 | `enter` | choose a style from a list that shows each style's current value |
 | `s`, `c`, `B`, `p` | next style, cycle colour, toggle bold, edit prefix |
