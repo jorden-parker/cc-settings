@@ -1,6 +1,6 @@
 # cc-settings
 
-A terminal UI for editing [Claude Code](https://code.claude.com/docs) settings files, with a status line builder that previews against the data Claude Code really sends.
+A terminal UI for editing [Claude Code](https://code.claude.com/docs) settings files, with a switch for every tool Claude Code has and a status line builder that previews against the data Claude Code really sends.
 
 Built with [Bubble Tea v2](https://github.com/charmbracelet/bubbletea), [Bubbles v2](https://github.com/charmbracelet/bubbles) and [Lip Gloss v2](https://github.com/charmbracelet/lipgloss).
 
@@ -24,7 +24,7 @@ It also sets up tab completion for the shells you use (see [Shell completions](#
 cc-settings update
 ```
 
-This checks the latest commit on GitHub. If the installed copy is older, it rebuilds from source over it (which needs the Go toolchain) and refreshes the completion scripts. It leaves completions alone if none are installed; run the install command above to set them up. It then refreshes the settings catalog. `--app` does only the upgrade and `--catalog` only the catalog.
+This checks the latest commit on GitHub. If the installed copy is older, it rebuilds from source over it (which needs the Go toolchain) and refreshes the completion scripts. It leaves completions alone if none are installed; run the install command above to set them up. It then refreshes the catalog of settings, environment variables and tools. `--app` does only the upgrade and `--catalog` only the catalog. `--check` changes nothing and reports whether the catalog still matches the official docs (see [Keeping the lists current](#keeping-the-lists-current)).
 
 ### Uninstall
 
@@ -61,7 +61,9 @@ Pressing Tab right after `cc-settings ` lists the flags (`--file`, `--project`) 
 cc-settings                    # edit settings for the current directory's project
 cc-settings --project ~/code/app
 cc-settings --file path.json   # edit only that settings file, wherever it is kept
-cc-settings update             # upgrade cc-settings and refresh the list of known settings
+cc-settings --offline          # do not read the official docs at start
+cc-settings update             # upgrade cc-settings and refresh the known settings and tools
+cc-settings update --check     # exit 1 if the catalog no longer matches the official docs
 cc-settings uninstall          # remove cc-settings and everything it set up
 cc-settings completion fish    # print a completion script (bash, zsh or fish)
 cc-settings help               # every command and flag
@@ -105,8 +107,9 @@ Keys that live in `~/.claude.json` (the "Global config" section) are shown read-
 
 ### Sections
 
-Settings are grouped under the same topics as the official [settings reference](https://code.claude.com/docs/en/settings-reference): Model and responses, Permission settings, Sandbox settings, Memory and context, and so on. Three more sections follow them:
+Settings are grouped under the same topics as the official [settings reference](https://code.claude.com/docs/en/settings-reference): Model and responses, Permission settings, Sandbox settings, Memory and context, and so on. Four more sections follow them:
 
+- **Disable tools**: every tool Claude Code has, each switched on or off. See [Disable tools](#disable-tools).
 - **Environment variables**: the `env` block, with every documented variable listed and searchable.
 - **Unrecognized keys**: top-level keys in the file that the catalog does not know. They are never dropped, and you can edit them as JSON.
 - **Status line builder**: see below.
@@ -115,24 +118,41 @@ Each setting opens in an editor that fits its type: a picker for Booleans and en
 
 A key that Claude Code only reads from certain files (for example, a managed-only key) cannot be set in a file where it would be ignored; the editor says why.
 
+### Disable tools
+
+The **Disable tools** section lists every tool in the official [tools reference](https://code.claude.com/docs/en/tools-reference), such as `Bash`, `WebFetch` and `Agent`. Press `enter` on a tool to disable it, and again to enable it.
+
+Disabling a tool adds its bare name to [`permissions.deny`](https://code.claude.com/docs/en/permissions#match-all-uses-of-a-tool) in the file whose tab you are on. Claude Code then removes the tool from Claude's context, so Claude never sees it. Rules already in the list, such as `Read(./.env)`, are kept.
+
+- Each row says `enabled` or `disabled`. A tool that another settings file disables shows which one, for example `disabled ← User`. A deny rule in any file wins, so enabling the tool here does not bring it back.
+- `Bash(*)` counts as disabled, the same as `Bash`. A rule for part of a tool, such as `Bash(rm *)`, does not; edit those under `permissions.deny` in Permission settings.
+- A pattern rule such as `mcp__*` or `*` is listed as a row of its own, and the tools it covers show `disabled ← rule mcp__*`. Remove the pattern's row to enable them.
+- `a` disables a tool that is not in the reference, by name: an MCP tool (`mcp__github__create_issue`), a whole MCP server (`mcp__github`) or a pattern.
+- `u` reverts the unsaved change on one tool, `A` applies the tool's state to all configs, and `/` search finds tools by name or description.
+- Claude Code keeps `EndConversation` while any other tool remains, so denying it alone changes nothing.
+
+The list of tools comes from the catalog, which follows the official docs (see [Keeping the lists current](#keeping-the-lists-current)).
+
 ### Keys
 
 | Key | Action |
 | :- | :- |
 | `1` `2` `3` `4` | switch scope: User, Project, Local, Managed |
 | `1` to `9` in a `--file` session | switch between the named files |
-| `A` | apply the selected setting to all configs (user settings and every `--file` file); asks first |
+| `A` | apply the selected setting or tool to all configs (user settings and every `--file` file); asks first |
+| `enter` on a tool | disable or enable it |
+| `a` in Disable tools | disable a tool that is not listed, by name |
 | `tab`, `enter`, `esc` | move between the section list and the settings |
 | `enter` | edit the selected setting |
 | `e` | edit it as raw JSON |
 | `x` | unset it in the active scope |
 | `u` | revert the unsaved change on it |
-| `/` | search every setting and environment variable by name, description or topic; names that match come first |
+| `/` | search every setting, environment variable and tool by name, description or topic; names that match come first |
 | `/` in a picker or list editor | narrow the options or entries; `esc` clears the search |
 | `ctrl+f` in the JSON editor | find text; `ctrl+f` then `enter` jumps to the next match |
 | `ctrl+s` | save |
 | `r` | reload from disk |
-| `U` | refresh the settings catalog |
+| `U` | refresh the catalog of settings and tools now |
 | `b` | open the status line builder |
 | `?` | help |
 | `q` | quit; asks first when changes are unsaved |
@@ -215,11 +235,22 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 
 Claude Code's own layout is stored in `~/.config/cc-settings/statusline.json` (`XDG_CONFIG_HOME` is honoured). A file opened with `--file` gets its own layout in `~/.config/cc-settings/statuslines/`, and the command installed in that file names it: `cc-settings statusline --config <layout>`. Changing one layout never changes another.
 
-## Keeping the settings list current
+## Keeping the lists current
 
-The binary ships a catalog of every documented setting and environment variable: key, section, type, allowed values, default and the files it may go in. It is built from the official [settings reference](https://code.claude.com/docs/en/settings-reference) and [environment variables](https://code.claude.com/docs/en/env-vars) pages, supplemented by the [SchemaStore schema](https://json.schemastore.org/claude-code-settings.json) for keys the docs do not list.
+The binary ships a catalog of every documented setting, environment variable and tool. For a setting it holds the key, section, type, allowed values, default and the files it may go in. For a tool it holds the name, what it does and whether it asks permission. The catalog is built from four sources:
 
-`cc-settings update --catalog`, or `U` inside the editor, downloads those three sources again, reports keys that were added or removed, and stores the result with full descriptions and examples in `~/.cache/cc-settings/catalog.json`. The newer of the built-in and the downloaded catalog is used. A plain `cc-settings update` does this too, after upgrading the program. Nothing is fetched unless you ask.
+- the official [settings reference](https://code.claude.com/docs/en/settings-reference)
+- the official [environment variables](https://code.claude.com/docs/en/env-vars) page
+- the official [tools reference](https://code.claude.com/docs/en/tools-reference)
+- the [SchemaStore schema](https://json.schemastore.org/claude-code-settings.json), for keys the docs do not list
+
+Three things keep it in step with those pages:
+
+1. **The editor reads the docs again by itself.** When the catalog is more than a day old, starting `cc-settings` downloads the four sources in the background and says what is new, for example `new tools: Workflow`. It stores the result, with full descriptions and examples, in `~/.cache/cc-settings/catalog.json`. Without a connection it keeps the catalog it has and says so. `--offline` turns this off, and `U` refreshes at any time.
+2. **`cc-settings update --check` fails when the catalog is behind.** It downloads the sources, changes nothing, and exits 1 with a list of what differs: settings, environment variables or tools that were added or are no longer documented, and settings whose type, values or scope changed. It exits 0 when everything matches.
+3. **A scheduled workflow keeps the built-in catalog current.** Once a day `.github/workflows/catalog.yml` runs that check on GitHub. When it fails, the workflow rebuilds `internal/catalog/embedded.json` from the docs, runs the catalog tests and pushes the result to `main`, so a fresh install starts from a current list.
+
+`cc-settings update --catalog` downloads the sources and reports what changed. A plain `cc-settings update` does this too, after upgrading the program. The newer of the built-in and the downloaded catalog is used.
 
 ## Development
 
@@ -234,12 +265,14 @@ To regenerate the catalog that ships inside the binary:
 go run . update --embedded-output internal/catalog/embedded.json
 ```
 
+The daily `catalog` workflow runs this command when the docs change, so you rarely need to. To run the workflow now: `gh workflow run catalog`.
+
 Layout:
 
 | Package | Purpose |
 | :- | :- |
 | `internal/jsondoc` | JSON documents that keep key order |
-| `internal/catalog` | parses the docs and schema into the settings catalog |
+| `internal/catalog` | parses the docs and schema into the catalog of settings, environment variables and tools, and compares two catalogs |
 | `internal/settings` | settings files per scope, pending changes, saving |
 | `internal/statusline` | payload, segments, rendering, preview data sources |
 | `internal/tui` | the Bubble Tea program |
@@ -255,4 +288,6 @@ Commands and their flags are declared once, in `commands()` in `main.go` and the
 - Managed settings and `~/.claude.json` keys are read-only.
 - There are no prebuilt binaries: installing and upgrading build from source with Go.
 - Developed and tested on macOS. Linux should behave the same; Windows is untested.
-- The catalog depends on the layout of the docs pages. If the key index disappears from the reference page, `update` reports an error and the previous catalog stays in use; smaller layout changes can make it classify a key's type less precisely, and `e` (raw JSON) still edits any key.
+- The catalog depends on the layout of the docs pages. If the key index disappears from the settings reference, or the tool table from the tools reference, a refresh reports an error and the previous catalog stays in use; smaller layout changes can make it classify a key's type less precisely, and `e` (raw JSON) still edits any key.
+- The Disable tools section switches whole tools only, and shows what the settings files say. A tool can also be unavailable for other reasons, such as your plan, platform or a `--disallowedTools` flag, which the editor cannot see.
+- GitHub turns scheduled workflows off in a public repository after 60 days without activity. If the daily catalog workflow stops, turn it on again under the repository's Actions tab.
