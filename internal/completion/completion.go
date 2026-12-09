@@ -78,6 +78,8 @@ func takes(kind ArgumentKind) func(Flag) bool {
 
 func takesArgument(flag Flag) bool { return flag.Argument != ArgumentNone }
 
+func repeats(flag Flag) bool { return flag.Repeatable }
+
 func singleQuoted(text string) string {
 	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
@@ -89,6 +91,7 @@ func bashAssignments(flags []Flag, choices []string) string {
 		"directory_flags=" + singleQuoted(strings.Join(dashed(flags, takes(ArgumentDirectory)), " ")),
 		"file_flags=" + singleQuoted(strings.Join(dashed(flags, takes(ArgumentFile)), " ")),
 		"value_flags=" + singleQuoted(strings.Join(dashed(flags, takes(ArgumentValue)), " ")),
+		"repeatable_flags=" + singleQuoted(strings.Join(dashed(flags, repeats), " ")),
 	}
 	return strings.Join(assignments, "; ")
 }
@@ -113,7 +116,7 @@ func bashScript(spec Spec) string {
         index=$((index + 1))
     done
     COMPREPLY=()
-    local flags choices directory_flags file_flags value_flags
+    local flags choices directory_flags file_flags value_flags repeatable_flags
     case "$command" in
 `)
 	script.WriteString(`        "") ` + bashAssignments(spec.Flags, commandNames(spec)) + " ;;\n")
@@ -134,7 +137,13 @@ func bashScript(spec Spec) string {
     fi
     case "$current" in
         -*) COMPREPLY=( $(compgen -W "$flags" -- "$current") ) ;;
-        *) COMPREPLY=( $(compgen -W "$choices" -- "$current") ) ;;
+        *)
+            local flag offered="$choices"
+            for flag in $flags; do
+                case " $repeatable_flags " in *" $flag "*) offered="$offered $flag"; continue ;; esac
+                case " ${COMP_WORDS[*]} " in *" $flag "*) ;; *) offered="$offered $flag" ;; esac
+            done
+            COMPREPLY=( $(compgen -W "$offered" -- "$current") ) ;;
     esac
 }
 `)
@@ -163,6 +172,18 @@ func zshFlagSpec(flag Flag) string {
 	return singleQuoted(option + summary)
 }
 
+func zshFlagWords(flags []Flag) string {
+	var words []string
+	for _, flag := range flags {
+		word := "--" + flag.Name + ":" + zshDescription(flag.Summary)
+		if flag.Repeatable {
+			word = "*" + word
+		}
+		words = append(words, singleQuoted(word))
+	}
+	return strings.Join(words, " ")
+}
+
 func zshCommandArguments(command Command) []string {
 	var specs []string
 	for _, flag := range command.Flags {
@@ -176,10 +197,24 @@ func zshCommandArguments(command Command) []string {
 
 func zshScript(spec Spec) string {
 	function := functionName(spec)
+	flagWords := function + "_flag_words"
 	var script strings.Builder
 	script.WriteString("#compdef " + spec.Program + "\n\n")
+	script.WriteString(flagWords + "() {\n")
+	script.WriteString("    [[ $PREFIX == -* ]] && return 1\n")
+	script.WriteString("    local -a unused\n")
+	script.WriteString("    local word name\n")
+	script.WriteString("    for word in \"$@\"; do\n")
+	script.WriteString("        name=${${word#\\*}%%:*}\n")
+	script.WriteString("        if [[ $word == \\** ]] || (( ! ${words[(I)$name]} && ! ${words[(I)$name=*]} )); then\n")
+	script.WriteString("            unused+=(\"${word#\\*}\")\n")
+	script.WriteString("        fi\n")
+	script.WriteString("    done\n")
+	script.WriteString("    (( $#unused )) && _describe -t flags 'flag' unused\n")
+	script.WriteString("}\n\n")
 	script.WriteString(function + "() {\n")
 	script.WriteString("    local context state state_descr line\n")
+	script.WriteString("    local found=1\n")
 	script.WriteString("    typeset -A opt_args\n")
 	script.WriteString("    local -a commands\n")
 	script.WriteString("    commands=(\n")
@@ -192,9 +227,14 @@ func zshScript(spec Spec) string {
 		script.WriteString("        " + zshFlagSpec(flag) + " \\\n")
 	}
 	script.WriteString("        '1: :->command' \\\n")
-	script.WriteString("        '*:: :->arguments'\n")
+	script.WriteString("        '*:: :->arguments' && found=0\n")
 	script.WriteString("    case $state in\n")
-	script.WriteString("        command) _describe -t commands 'command' commands ;;\n")
+	script.WriteString("        command)\n")
+	script.WriteString("            _describe -t commands 'command' commands && found=0\n")
+	if len(spec.Flags) > 0 {
+		script.WriteString("            " + flagWords + " " + zshFlagWords(spec.Flags) + " && found=0\n")
+	}
+	script.WriteString("            ;;\n")
 	script.WriteString("        arguments)\n")
 	script.WriteString("            case $line[1] in\n")
 	for _, command := range spec.Commands {
@@ -202,15 +242,27 @@ func zshScript(spec Spec) string {
 		if len(arguments) == 0 {
 			continue
 		}
-		script.WriteString("                " + command.Name + ") _arguments " + strings.Join(arguments, " ") + " ;;\n")
+		script.WriteString("                " + command.Name + ")\n")
+		script.WriteString("                    _arguments " + strings.Join(arguments, " ") + " && found=0\n")
+		if len(command.Flags) > 0 {
+			script.WriteString("                    " + flagWords + " " + zshFlagWords(command.Flags) + " && found=0\n")
+		}
+		script.WriteString("                    ;;\n")
 	}
 	script.WriteString("            esac ;;\n")
 	script.WriteString("    esac\n")
+	script.WriteString("    return found\n")
+	script.WriteString("}\n\n")
+	register := function + "_register"
+	script.WriteString(register + "() {\n")
+	script.WriteString("    (( $+functions[compdef] )) || return 0\n")
+	script.WriteString("    [[ -n ${_comps[" + spec.Program + "]} ]] || compdef " + function + " " + spec.Program + "\n")
 	script.WriteString("}\n\n")
 	script.WriteString("if ! (( $+functions[compdef] )); then\n")
 	script.WriteString("    autoload -Uz compinit && compinit -i\n")
 	script.WriteString("fi\n")
-	script.WriteString("compdef " + function + " " + spec.Program + "\n")
+	script.WriteString(register + "\n")
+	script.WriteString("autoload -Uz add-zsh-hook && add-zsh-hook precmd " + register + "\n")
 	return script.String()
 }
 
@@ -231,9 +283,18 @@ func fishFlag(flag Flag) string {
 	return line + " -d " + fishQuoted(flag.Summary)
 }
 
+func fishFlagWord(typingWord, unused string, flag Flag) string {
+	condition := "; and " + typingWord
+	if !flag.Repeatable {
+		condition += "; and " + unused + " " + flag.Name
+	}
+	return condition
+}
+
 func fishScript(spec Spec) string {
 	prefix := "_" + functionName(spec)
 	currentCommand, needsCommand, usingCommand := prefix+"_command", prefix+"_needs_command", prefix+"_using"
+	typingWord, unused := prefix+"_typing_word", prefix+"_unused"
 	var script strings.Builder
 	script.WriteString("function " + currentCommand + "\n")
 	script.WriteString("    set -l tokens (commandline -opc)\n")
@@ -265,10 +326,20 @@ func fishScript(spec Spec) string {
 	script.WriteString("    set -l command (" + currentCommand + ")\n")
 	script.WriteString("    and test \"$command\" = $argv[1]\n")
 	script.WriteString("end\n\n")
+	script.WriteString("function " + typingWord + "\n")
+	script.WriteString("    set -l token (commandline -ct)\n")
+	script.WriteString("    not string match -q -- '-*' \"$token\"\n")
+	script.WriteString("end\n\n")
+	script.WriteString("function " + unused + "\n")
+	script.WriteString("    set -l tokens (commandline -opc)\n")
+	script.WriteString("    not contains -- --$argv[1] $tokens\n")
+	script.WriteString("    and not string match -q -- \"--$argv[1]=*\" $tokens\n")
+	script.WriteString("end\n\n")
 	base := "complete -c " + spec.Program
 	script.WriteString(base + " -f\n")
 	for _, flag := range spec.Flags {
 		script.WriteString(base + " -n " + needsCommand + fishFlag(flag) + "\n")
+		script.WriteString(base + " -n " + fishQuoted(needsCommand+fishFlagWord(typingWord, unused, flag)) + " -a --" + flag.Name + " -d " + fishQuoted(flag.Summary) + "\n")
 	}
 	for _, command := range spec.Commands {
 		script.WriteString(base + " -n " + needsCommand + " -a " + command.Name + " -d " + fishQuoted(command.Summary) + "\n")
@@ -277,6 +348,7 @@ func fishScript(spec Spec) string {
 		condition := " -n " + fishQuoted(usingCommand+" "+command.Name)
 		for _, flag := range command.Flags {
 			script.WriteString(base + condition + fishFlag(flag) + "\n")
+			script.WriteString(base + " -n " + fishQuoted(usingCommand+" "+command.Name+fishFlagWord(typingWord, unused, flag)) + " -a --" + flag.Name + " -d " + fishQuoted(flag.Summary) + "\n")
 		}
 		if len(command.Choices) > 0 {
 			script.WriteString(base + condition + " -a " + fishQuoted(strings.Join(command.Choices, " ")) + "\n")

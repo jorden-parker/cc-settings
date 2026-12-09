@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -169,10 +170,14 @@ func TestZshScriptRegistersItsFunction(t *testing.T) {
 }
 
 const zshTabPress = `zmodload zsh/zpty
-script=$1 line=$2 home=$3
+script=$1 line=$2 home=$3 earlier=$4
 zpty session env HOME=$home ZDOTDIR=$home TERM=xterm zsh -f -i
-zpty -w session "autoload -Uz compinit && compinit -i -d $home/.zcompdump; source $script; report-completion() { zle complete-word; print -r -- \"<BUFFER>\$BUFFER</BUFFER>\" }; zle -N report-completion; bindkey '^I' report-completion; echo REA''DY"
+zpty -w session "cd $home; autoload -Uz compinit && compinit -i -d $home/.zcompdump; source $script; report-completion() { zle complete-word; print -r -- \"<BUFFER>\$BUFFER</BUFFER>\" }; zle -N report-completion; bindkey '^I' report-completion; echo REA''DY"
 zpty -r -m session ready '*READY*' || exit 1
+if [[ -n $earlier ]]; then
+  zpty -w session "$earlier; echo EAR''LIER"
+  zpty -r -m session ran '*EARLIER*' || exit 1
+fi
 zpty -w -n session "$line"$'\t'
 zpty -r -m session result '*</BUFFER>*' || exit 1
 result=${result##*<BUFFER>}
@@ -182,10 +187,15 @@ zpty -d session
 
 func zshLineAfterTab(t *testing.T, commandLine string) string {
 	t.Helper()
+	return zshLineAfterTabFollowing(t, "", commandLine)
+}
+
+func zshLineAfterTabFollowing(t *testing.T, earlierCommand, commandLine string) string {
+	t.Helper()
 	binary := shellBinary(t, "zsh")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, binary, "-f", "-c", zshTabPress, "zsh", writeScript(t, "zsh"), commandLine, t.TempDir()).CombinedOutput()
+	output, err := exec.CommandContext(ctx, binary, "-f", "-c", zshTabPress, "zsh", writeScript(t, "zsh"), commandLine, t.TempDir(), earlierCommand).CombinedOutput()
 	if err != nil {
 		t.Fatalf("pressing tab in zsh after %q: %v\n%s", commandLine, err, output)
 	}
@@ -244,5 +254,99 @@ func TestRepeatableFlagsCanBeCompletedMoreThanOnce(t *testing.T) {
 		if got := zshLineAfterTab(t, typed); got != want {
 			t.Errorf("zsh %q: got %q, want %q", typed, got, want)
 		}
+	}
+}
+
+const zshChoicesListed = `zmodload zsh/zpty
+script=$1 line=$2 home=$3
+zpty session env HOME=$home ZDOTDIR=$home TERM=dumb COLUMNS=200 zsh -f -i
+zpty -w session "cd $home; autoload -Uz compinit && compinit -i -d $home/.zcompdump; source $script; zstyle ':completion:*' list-separator '--'; report-choices() { zle list-choices; zle -R; print -r -- '<LISTED>' }; zle -N report-choices; bindkey '^I' report-choices; echo REA''DY"
+zpty -r -m session ready '*READY*' || exit 1
+zpty -w -n session "$line"$'\t'
+zpty -r -m session listed '*<LISTED>*' || exit 1
+print -r -- "${listed%%<LISTED>*}"
+zpty -d session
+`
+
+func zshChoicesAfterTab(t *testing.T, commandLine string) string {
+	t.Helper()
+	binary := shellBinary(t, "zsh")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, binary, "-f", "-c", zshChoicesListed, "zsh", writeScript(t, "zsh"), commandLine, t.TempDir()).CombinedOutput()
+	if err != nil {
+		t.Fatalf("listing choices in zsh after %q: %v\n%s", commandLine, err, output)
+	}
+	_, choices, _ := strings.Cut(strings.ReplaceAll(string(output), "\r", ""), commandLine)
+	return choices
+}
+
+func sortedWords(text string) string {
+	words := strings.Fields(text)
+	slices.Sort(words)
+	return strings.Join(words, " ")
+}
+
+func TestFlagsAreOfferedBeforeADashIsTyped(t *testing.T) {
+	emptyFolder := t.TempDir()
+	t.Run("bash", func(t *testing.T) {
+		for want, words := range map[string][]string{
+			"install statusline completion version --file --project": {"cc-settings", ""},
+			"install statusline completion version --file":           {"cc-settings", "--project", emptyFolder, ""},
+			"--dir --no-completions":                                 {"cc-settings", "install", ""},
+			"--dir":                                                  {"cc-settings", "install", "--no-completions", ""},
+		} {
+			if got := bashCompletions(t, words...); got != want {
+				t.Errorf("%q: got %q, want %q", words, got, want)
+			}
+		}
+		if got := bashCompletions(t, "cc-settings", "--file", "first.json", ""); !strings.Contains(got, "--file") || !strings.Contains(got, "--project") {
+			t.Errorf("a repeatable flag stays on offer: got %q", got)
+		}
+	})
+	t.Run("fish", func(t *testing.T) {
+		for typed, want := range map[string]string{
+			"cc-settings ": "--file --project completion install statusline version",
+			"cc-settings --project " + emptyFolder + " ": "--file completion install statusline version",
+			"cc-settings install ":                       "--dir --no-completions",
+			"cc-settings install --no-completions ":      "--dir",
+			"cc-settings --f":                            "--file",
+			"cc-settings --file " + emptyFolder + "/":    "",
+		} {
+			if got := sortedWords(fishCompletions(t, typed)); got != want {
+				t.Errorf("%q: got %q, want %q", typed, got, want)
+			}
+		}
+	})
+	t.Run("zsh", func(t *testing.T) {
+		for typed, expectations := range map[string][2][]string{
+			"cc-settings ": {{"--file", "settings file to edit", "--project", "install", "completion"}, nil},
+			"cc-settings --project " + emptyFolder + " ": {{"--file", "install"}, {"project directory to edit"}},
+			"cc-settings --file first.json ":             {{"--file", "--project", "install"}, nil},
+			"cc-settings install ":                       {{"--dir", "--no-completions"}, {"--file", "statusline"}},
+			"cc-settings install --no-completions ":      {{"--dir"}, {"skip shell completions"}},
+			"cc-settings --file " + emptyFolder + "/":    {nil, {"--project", "install"}},
+		} {
+			choices := zshChoicesAfterTab(t, typed)
+			for _, wanted := range expectations[0] {
+				if !strings.Contains(choices, wanted) {
+					t.Errorf("%q: choices lack %q:\n%s", typed, wanted, choices)
+				}
+			}
+			for _, unwanted := range expectations[1] {
+				if strings.Contains(choices, unwanted) {
+					t.Errorf("%q: choices should not have %q:\n%s", typed, unwanted, choices)
+				}
+			}
+		}
+		if got := zshLineAfterTab(t, "cc-settings --f"); got != "cc-settings --file=" {
+			t.Errorf("a typed dash still completes the flag itself: got %q", got)
+		}
+	})
+}
+
+func TestZshCompletionSurvivesALaterCompinit(t *testing.T) {
+	if got := zshLineAfterTabFollowing(t, "compinit -i", "cc-settings comp"); got != "cc-settings completion" {
+		t.Fatalf("after another compinit: got %q", got)
 	}
 }
