@@ -213,3 +213,11 @@ func QueryGit(directory string) (GitStatus, bool) {
 	}
 	return parseGitStatus(string(output)), true
 }
+
+func ModifiedTime(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
