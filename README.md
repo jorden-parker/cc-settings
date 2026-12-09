@@ -56,6 +56,7 @@ Your status line layout in `~/.config/cc-settings` is kept unless you pass `--pu
 ```sh
 cc-settings                    # edit settings for the current directory's project
 cc-settings --project ~/code/app
+cc-settings --file path.json   # also edit a settings file kept anywhere else
 cc-settings update             # upgrade cc-settings and refresh the list of known settings
 cc-settings uninstall          # remove cc-settings and everything it set up
 cc-settings completion fish    # print a completion script (bash, zsh or fish)
@@ -70,6 +71,22 @@ cc-settings help               # every command and flag
 | Project | `.claude/settings.json` in the project directory | |
 | Local | `.claude/settings.local.json` | at the git repository root, where Claude Code keeps it |
 | Managed | the system `managed-settings.json` | shown read-only; server and MDM policies are not visible |
+
+### Any other settings file
+
+Some tools keep their own Claude Code settings file and pass it to `claude --settings`, so it is not one of the four files above. Name it with `--file` and it opens as tab `5`, next to User, Project, Local and Managed:
+
+```sh
+cc-settings --file ~/src/loco/claude-code/settings.json
+cc-settings --file ~/src/loco/claude-code/settings.json --file ~/other/settings.json
+```
+
+- The editor starts on the first file you name. Repeat `--file` for up to five files; they become tabs `5` to `9`.
+- Tab completion fills in the path in fish, zsh and bash.
+- A file that does not exist yet is created when you save. A file that is not a JSON object is refused before the editor opens.
+- The tab shows only what is in that file. cc-settings cannot know how the tool loads it, so values from your other settings files are not shown as inherited, and every key can be set, including keys Claude Code reads only from certain files.
+- Any JSON object file opens. Keys that are not Claude Code settings are listed under "Unrecognized keys" and can be edited as JSON.
+- Naming one of the four standard files opens the editor on its usual tab.
 
 Keys that live in `~/.claude.json` (the "Global config" section) are shown read-only, because Claude Code writes that file itself. Change them with `/config` inside Claude Code.
 
@@ -90,6 +107,7 @@ A key that Claude Code only reads from certain files (for example, a managed-onl
 | Key | Action |
 | :- | :- |
 | `1` `2` `3` `4` | switch scope: User, Project, Local, Managed |
+| `5` to `9` | switch to a file opened with `--file` |
 | `tab`, `enter`, `esc` | move between the section list and the settings |
 | `enter` | edit the selected setting |
 | `e` | edit it as raw JSON |
@@ -145,7 +163,7 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `S` | cycle the separator |
 | `D` | switch the preview data source |
 | `+` `-`, `R` | padding, refresh interval |
-| `i` | stage the install in the active scope; `ctrl+s` saves it |
+| `i` | stage the install in the active scope, or in the active `--file` tab; `ctrl+s` saves it |
 
 The layout is stored in `~/.config/cc-settings/statusline.json` (`XDG_CONFIG_HOME` is honoured).
 
