@@ -213,12 +213,14 @@ Every field in the documented [status line data](https://code.claude.com/docs/en
 | Pull request | number and review state, linked to its URL; `!` marks a GitLab merge request |
 | Worktree | worktree session name, branch, path, original branch or directory, or the linked git worktree name |
 | Added directories | count or folder names |
+| Ponytail level | the [Ponytail](https://github.com/DietrichGebert/ponytail) plugin's level as a badge (`[PONYTAIL]`, `[PONYTAIL:ULTRA]`) or as its name; hidden unless the plugin is installed and its level is on |
 | Clock, Custom text | local time; text you type |
 
 Two details worth knowing:
 
 - `context_window.used_percentage` is the share of the auto-compact window, not of the model's full context window. The Context segment offers both, as "percent used" and "percent of the model's full window".
 - The Git segment is not part of Claude Code's data; it runs `git status` in the session's directory.
+- The Ponytail segment is not part of Claude Code's data either. It reads `plugins/installed_plugins.json` in the Claude Code config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) and the level Ponytail keeps there for the session's project, so two projects at different levels each show their own. It is the last segment of the default layout, so the badge appears once Ponytail is installed; a layout you have already saved needs the segment added in the builder.
 
 Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trailing segments, so nothing is cut off mid-value.
 
