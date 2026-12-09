@@ -1,13 +1,10 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
-	"time"
 
 	"github.com/jorden-parker/cc-settings/internal/catalog"
 )
@@ -19,23 +16,12 @@ func runUpdate(arguments []string, output, errorOutput io.Writer) int {
 	if err := flags.Parse(arguments); err != nil {
 		return 2
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
 	previous := catalog.Load()
-	sources, warnings, err := catalog.Fetch(ctx, http.DefaultClient, catalog.DefaultEndpoints)
-	if err != nil {
-		fmt.Fprintln(errorOutput, "update failed:", err)
-		return 1
-	}
+	refreshed, warnings, err := refreshCatalog()
 	for _, warning := range warnings {
 		fmt.Fprintln(errorOutput, "warning:", warning)
 	}
-	refreshed, err := catalog.Build(sources, time.Now())
 	if err != nil {
-		fmt.Fprintln(errorOutput, "update failed:", err)
-		return 1
-	}
-	if err := catalog.WriteFile(catalog.CachePath(), refreshed); err != nil {
 		fmt.Fprintln(errorOutput, "update failed:", err)
 		return 1
 	}

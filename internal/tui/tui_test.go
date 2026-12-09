@@ -1,0 +1,659 @@
+package tui
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/jorden-parker/cc-settings/internal/catalog"
+	"github.com/jorden-parker/cc-settings/internal/jsondoc"
+	"github.com/jorden-parker/cc-settings/internal/settings"
+	"github.com/jorden-parker/cc-settings/internal/statusline"
+)
+
+func testCatalog() catalog.Catalog {
+	return catalog.Catalog{
+		GeneratedAt: "2026-12-09T10:00:00Z",
+		Topics:      []string{"Model and responses", "Permission settings", "Enterprise and managed settings", "Global config settings"},
+		Settings: []catalog.Setting{
+			{Key: "model", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindString, Summary: "Choose the model"},
+			{Key: "alwaysThinkingEnabled", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindBoolean, Summary: "Turn thinking off"},
+			{Key: "effortLevel", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindEnum, Summary: "Set the effort level",
+				Options: []catalog.Option{{Value: "low"}, {Value: "medium"}, {Value: "high"}}},
+			{Key: "cleanupPeriodDays", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindNumber, Summary: "Days to keep transcripts"},
+			{Key: "askUserQuestionTimeout", Topic: "Model and responses", Scope: "User or managed", Kind: catalog.KindEnum, Summary: "Auto-continue questions",
+				Options: []catalog.Option{{Value: "60s"}, {Value: "never"}}},
+			{Key: "permissions.allow", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindStringList, Summary: "Allow rules"},
+			{Key: "hooks", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindJSON, Summary: "Run commands on events"},
+			{Key: "statusLine", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindJSON, Summary: "Show a custom status line"},
+			{Key: "claudeMd", Topic: "Enterprise and managed settings", Scope: "Managed", Kind: catalog.KindString, Summary: "Inject instructions"},
+			{Key: "autoConnectIde", Topic: "Global config settings", Scope: "Global config", Kind: catalog.KindBoolean, Summary: "Connect to the IDE"},
+		},
+		EnvVars: []catalog.EnvVar{
+			{Name: "API_TIMEOUT_MS", Summary: "Set the API timeout."},
+			{Name: "DISABLE_TELEMETRY", Summary: "Turn telemetry off."},
+		},
+	}
+}
+
+type fixture struct {
+	model       *Model
+	home        string
+	project     string
+	userPath    string
+	projectPath string
+	configPath  string
+	capturePath string
+}
+
+func newFixture(t *testing.T, userContent string) fixture {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := fixture{
+		home:        filepath.Join(root, "home"),
+		project:     filepath.Join(root, "work", "app"),
+		configPath:  filepath.Join(root, "config", "statusline.json"),
+		capturePath: filepath.Join(root, "cache", "last-payload.json"),
+	}
+	built.userPath = filepath.Join(built.home, ".claude", "settings.json")
+	built.projectPath = filepath.Join(built.project, ".claude", "settings.json")
+	os.MkdirAll(built.project, 0o755)
+	os.MkdirAll(filepath.Dir(built.userPath), 0o755)
+	if userContent != "" {
+		os.WriteFile(built.userPath, []byte(userContent), 0o644)
+	}
+	return built
+}
+
+func (f fixture) start(t *testing.T) fixture {
+	t.Helper()
+	store := settings.Open(settings.Locate(settings.Environment{Home: f.home, ProjectDirectory: f.project, OperatingSystem: "linux"}))
+	f.model = New(Options{
+		Catalog: testCatalog(),
+		Store:   store,
+		StatusLine: StatusLineOptions{
+			ConfigPath:        f.configPath,
+			CapturePath:       f.capturePath,
+			ProjectsDirectory: filepath.Join(f.home, ".claude", "projects"),
+			BinaryPath:        "/opt/tools/cc-settings",
+			Home:              f.home,
+			Now:               func() time.Time { return time.Unix(1800000000, 0) },
+			Git: func(string) (statusline.GitStatus, bool) {
+				return statusline.GitStatus{Branch: "main"}, true
+			},
+		},
+	})
+	f.model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	return f
+}
+
+func startFixture(t *testing.T, userContent string) fixture {
+	t.Helper()
+	return newFixture(t, userContent).start(t)
+}
+
+func keyNamed(name string) tea.KeyPressMsg {
+	special := map[string]tea.KeyPressMsg{
+		"enter":       {Code: tea.KeyEnter},
+		"esc":         {Code: tea.KeyEscape},
+		"tab":         {Code: tea.KeyTab},
+		"up":          {Code: tea.KeyUp},
+		"down":        {Code: tea.KeyDown},
+		"left":        {Code: tea.KeyLeft},
+		"right":       {Code: tea.KeyRight},
+		"backspace":   {Code: tea.KeyBackspace},
+		"space":       {Code: tea.KeySpace, Text: " "},
+		"ctrl+s":      {Code: 's', Mod: tea.ModCtrl},
+		"shift+right": {Code: tea.KeyRight, Mod: tea.ModShift},
+	}
+	if known, found := special[name]; found {
+		return known
+	}
+	runes := []rune(name)
+	return tea.KeyPressMsg{Code: runes[0], Text: name}
+}
+
+func press(m *Model, names ...string) tea.Cmd {
+	var last tea.Cmd
+	for _, name := range names {
+		_, last = m.Update(keyNamed(name))
+	}
+	return last
+}
+
+func typeText(m *Model, text string) {
+	for _, character := range text {
+		m.Update(keyNamed(string(character)))
+	}
+}
+
+func screen(m *Model) string {
+	return statusline.StripControlSequences(m.View().Content)
+}
+
+func selectSection(t *testing.T, m *Model, title string) {
+	t.Helper()
+	press(m, "esc", "esc")
+	for attempt := 0; attempt < len(m.sections)*2; attempt++ {
+		if m.sections[m.sectionIndex].title == title {
+			press(m, "enter")
+			return
+		}
+		if m.sectionIndex == len(m.sections)-1 {
+			for range m.sections {
+				press(m, "up")
+			}
+			continue
+		}
+		press(m, "down")
+	}
+	t.Fatalf("section %q not found", title)
+}
+
+func selectRow(t *testing.T, m *Model, label string) {
+	t.Helper()
+	for range m.rows {
+		press(m, "up")
+	}
+	for range m.rows {
+		if current, ok := m.currentRow(); ok && current.label == label {
+			return
+		}
+		press(m, "down")
+	}
+	t.Fatalf("row %q not found in %q", label, m.sections[m.sectionIndex].title)
+}
+
+func choosePickerOption(t *testing.T, m *Model, label string) {
+	t.Helper()
+	picker, isPicker := m.editor.(*pickerEditor)
+	if !isPicker {
+		t.Fatalf("expected an open picker, editor is %T", m.editor)
+	}
+	for range picker.options {
+		press(m, "up")
+	}
+	for range picker.options {
+		if strings.Contains(picker.options[picker.cursor].label, label) {
+			press(m, "enter")
+			return
+		}
+		press(m, "down")
+	}
+	t.Fatalf("picker has no option %q", label)
+}
+
+func userValue(m *Model, key string) (any, bool) {
+	return m.store.Value(settings.ScopeUser, strings.Split(key, "."))
+}
+
+func TestInitialScreenShowsTopicsAndTheFirstTopicsSettings(t *testing.T) {
+	f := startFixture(t, `{"model": "opus"}`)
+	view := screen(f.model)
+	for _, expected := range []string{"Model and responses", "Permission settings", "Environment variables", "Status line builder", "alwaysThinkingEnabled", "opus", "User", "Project", "Local", "Managed"} {
+		if !strings.Contains(view, expected) {
+			t.Errorf("screen lacks %q", expected)
+		}
+	}
+	if !f.model.View().AltScreen {
+		t.Error("the editor should use the alternate screen")
+	}
+}
+
+func TestBooleanPickerSetsAPendingChangeAndSaveWritesTheFile(t *testing.T) {
+	f := startFixture(t, `{"model": "opus"}`+"\n")
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "alwaysThinkingEnabled")
+	press(f.model, "enter")
+	choosePickerOption(t, f.model, "false")
+	if value, found := userValue(f.model, "alwaysThinkingEnabled"); !found || value != false {
+		t.Fatalf("got %v %v", value, found)
+	}
+	if !strings.Contains(screen(f.model), "1 unsaved") {
+		t.Fatalf("pending change is not announced:\n%s", screen(f.model))
+	}
+	press(f.model, "ctrl+s")
+	saved, _ := os.ReadFile(f.userPath)
+	if string(saved) != "{\n  \"model\": \"opus\",\n  \"alwaysThinkingEnabled\": false\n}\n" {
+		t.Fatalf("file content:\n%s", saved)
+	}
+	if f.model.store.PendingCount() != 0 {
+		t.Fatal("pending changes remain after saving")
+	}
+}
+
+func TestEnumPickerOffersListedValuesAndAFreeFormValue(t *testing.T) {
+	f := startFixture(t, "")
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "effortLevel")
+	press(f.model, "enter")
+	choosePickerOption(t, f.model, "medium")
+	if value, _ := userValue(f.model, "effortLevel"); value != "medium" {
+		t.Fatalf("got %v", value)
+	}
+	press(f.model, "enter")
+	choosePickerOption(t, f.model, "Other value")
+	typeText(f.model, "max")
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "effortLevel"); value != "max" {
+		t.Fatalf("got %v", value)
+	}
+	press(f.model, "enter")
+	choosePickerOption(t, f.model, "Unset")
+	if _, found := userValue(f.model, "effortLevel"); found {
+		t.Fatal("unset did not remove the value")
+	}
+}
+
+func TestStringInputStartsFromTheCurrentValue(t *testing.T) {
+	f := startFixture(t, `{"model": "opus"}`)
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	press(f.model, "enter")
+	typeText(f.model, "plan")
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "model"); value != "opusplan" {
+		t.Fatalf("got %v", value)
+	}
+}
+
+func TestNumberInputRejectsTextAndStoresNumbers(t *testing.T) {
+	f := startFixture(t, "")
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "cleanupPeriodDays")
+	press(f.model, "enter")
+	typeText(f.model, "abc")
+	press(f.model, "enter")
+	if f.model.editor == nil {
+		t.Fatal("an invalid number must keep the input open")
+	}
+	if _, found := userValue(f.model, "cleanupPeriodDays"); found {
+		t.Fatal("an invalid number was stored")
+	}
+	press(f.model, "backspace", "backspace", "backspace")
+	typeText(f.model, "30")
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "cleanupPeriodDays"); value != json.Number("30") {
+		t.Fatalf("got %#v", value)
+	}
+}
+
+func TestStringListEditorAddsEditsAndDeletesItems(t *testing.T) {
+	f := startFixture(t, "")
+	selectSection(t, f.model, "Permission settings")
+	selectRow(t, f.model, "permissions.allow")
+	press(f.model, "enter", "a")
+	typeText(f.model, "Bash(npm test)")
+	press(f.model, "enter", "a")
+	typeText(f.model, "Read")
+	press(f.model, "enter")
+	value, _ := userValue(f.model, "permissions.allow")
+	if got := jsondoc.Compact(value); got != `["Bash(npm test)","Read"]` {
+		t.Fatalf("got %s", got)
+	}
+	press(f.model, "up", "d")
+	value, _ = userValue(f.model, "permissions.allow")
+	if got := jsondoc.Compact(value); got != `["Read"]` {
+		t.Fatalf("after delete got %s", got)
+	}
+	press(f.model, "esc")
+	if f.model.editor != nil {
+		t.Fatal("esc should close the list editor")
+	}
+}
+
+func TestJSONEditorAppliesValidJSONAndKeepsInvalidInputOpen(t *testing.T) {
+	f := startFixture(t, "")
+	selectSection(t, f.model, "Permission settings")
+	selectRow(t, f.model, "hooks")
+	press(f.model, "enter")
+	editor, isJSONEditor := f.model.editor.(*jsonEditor)
+	if !isJSONEditor {
+		t.Fatalf("expected the JSON editor, got %T", f.model.editor)
+	}
+	editor.area.SetValue(`{"Stop": [`)
+	press(f.model, "ctrl+s")
+	if f.model.editor == nil {
+		t.Fatal("invalid JSON must keep the editor open")
+	}
+	editor.area.SetValue(`{"Stop": []}`)
+	press(f.model, "ctrl+s")
+	if f.model.editor != nil {
+		t.Fatal("valid JSON should close the editor")
+	}
+	value, _ := userValue(f.model, "hooks")
+	if got := jsondoc.Compact(value); got != `{"Stop":[]}` {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestRawJSONEditIsAvailableForAnyKind(t *testing.T) {
+	f := startFixture(t, `{"model": "opus"}`)
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	press(f.model, "e")
+	editor, isJSONEditor := f.model.editor.(*jsonEditor)
+	if !isJSONEditor {
+		t.Fatalf("expected the JSON editor, got %T", f.model.editor)
+	}
+	if strings.TrimSpace(editor.area.Value()) != `"opus"` {
+		t.Fatalf("editor starts with %q", editor.area.Value())
+	}
+}
+
+func TestUnsetAndRevert(t *testing.T) {
+	f := startFixture(t, `{"model": "opus"}`)
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	press(f.model, "x")
+	if _, found := userValue(f.model, "model"); found {
+		t.Fatal("x should unset the value")
+	}
+	press(f.model, "u")
+	if value, _ := userValue(f.model, "model"); value != "opus" || f.model.store.PendingCount() != 0 {
+		t.Fatalf("revert failed: %v pending %d", value, f.model.store.PendingCount())
+	}
+}
+
+func TestScopeSwitchingStoresValuesInTheChosenFile(t *testing.T) {
+	f := startFixture(t, "")
+	press(f.model, "2")
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	press(f.model, "enter")
+	typeText(f.model, "sonnet")
+	press(f.model, "enter", "ctrl+s")
+	saved, err := os.ReadFile(f.projectPath)
+	if err != nil || !strings.Contains(string(saved), `"model": "sonnet"`) {
+		t.Fatalf("project file: %q %v", saved, err)
+	}
+	if _, err := os.Stat(f.userPath); err == nil {
+		t.Fatal("the user file must not be created")
+	}
+}
+
+func TestKeysAreRefusedInScopesThatCannotHoldThem(t *testing.T) {
+	f := startFixture(t, "")
+	press(f.model, "2")
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "askUserQuestionTimeout")
+	press(f.model, "enter")
+	if f.model.editor != nil || !strings.Contains(strings.ToLower(f.model.message), "user") {
+		t.Fatalf("a user-or-managed key must be refused in project scope: editor %T message %q", f.model.editor, f.model.message)
+	}
+	press(f.model, "1")
+	selectSection(t, f.model, "Enterprise and managed settings")
+	selectRow(t, f.model, "claudeMd")
+	press(f.model, "enter")
+	if f.model.editor != nil || !strings.Contains(strings.ToLower(f.model.message), "managed") {
+		t.Fatalf("managed-only key: editor %T message %q", f.model.editor, f.model.message)
+	}
+	selectSection(t, f.model, "Global config settings")
+	selectRow(t, f.model, "autoConnectIde")
+	press(f.model, "enter")
+	if f.model.editor != nil || !strings.Contains(f.model.message, "/config") {
+		t.Fatalf("global config key: editor %T message %q", f.model.editor, f.model.message)
+	}
+	press(f.model, "4")
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	press(f.model, "enter")
+	if f.model.editor != nil {
+		t.Fatal("the managed scope is read-only")
+	}
+}
+
+func TestSearchFiltersAcrossTopics(t *testing.T) {
+	f := startFixture(t, "")
+	press(f.model, "/")
+	typeText(f.model, "allow")
+	press(f.model, "enter")
+	if len(f.model.rows) != 1 || f.model.rows[0].label != "permissions.allow" {
+		t.Fatalf("rows %+v", f.model.rows)
+	}
+	press(f.model, "esc")
+	if f.model.filter != "" || len(f.model.rows) < 2 {
+		t.Fatalf("esc should clear the search: filter %q rows %d", f.model.filter, len(f.model.rows))
+	}
+}
+
+func isQuit(command tea.Cmd) bool {
+	if command == nil {
+		return false
+	}
+	_, quits := command().(tea.QuitMsg)
+	return quits
+}
+
+func TestQuitAsksBeforeDiscardingChanges(t *testing.T) {
+	f := startFixture(t, `{"model": "opus"}`)
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	press(f.model, "x")
+	if isQuit(press(f.model, "q")) {
+		t.Fatal("quit must ask first when changes are unsaved")
+	}
+	if isQuit(press(f.model, "n")) {
+		t.Fatal("any other key should stay in the editor")
+	}
+	press(f.model, "q")
+	if !isQuit(press(f.model, "y")) {
+		t.Fatal("y should discard and quit")
+	}
+	clean := startFixture(t, "")
+	if !isQuit(press(clean.model, "q")) {
+		t.Fatal("quit without changes should exit immediately")
+	}
+}
+
+func TestEnvironmentVariablesSection(t *testing.T) {
+	f := startFixture(t, `{"env": {"CUSTOM_ONE": "1"}}`)
+	selectSection(t, f.model, "Environment variables")
+	selectRow(t, f.model, "API_TIMEOUT_MS")
+	press(f.model, "enter")
+	typeText(f.model, "5000")
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "env.API_TIMEOUT_MS"); value != "5000" {
+		t.Fatalf("got %#v", value)
+	}
+	selectRow(t, f.model, "CUSTOM_ONE")
+	press(f.model, "a")
+	typeText(f.model, "MY_FLAG=yes")
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "env.MY_FLAG"); value != "yes" {
+		t.Fatalf("got %#v", value)
+	}
+}
+
+func TestUnrecognizedKeysAreListedAndEditable(t *testing.T) {
+	f := startFixture(t, `{"model": "opus", "mysteryKey": {"a": 1}}`)
+	selectSection(t, f.model, "Unrecognized keys")
+	selectRow(t, f.model, "mysteryKey")
+	press(f.model, "enter")
+	if _, isJSONEditor := f.model.editor.(*jsonEditor); !isJSONEditor {
+		t.Fatalf("expected the JSON editor, got %T", f.model.editor)
+	}
+}
+
+func assertFits(t *testing.T, m *Model, width, height int, state string) {
+	t.Helper()
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) > height {
+		t.Errorf("%s at %dx%d: %d lines", state, width, height, len(lines))
+	}
+	for number, line := range lines {
+		if got := statusline.DisplayWidth(line); got > width {
+			t.Errorf("%s at %dx%d: line %d is %d columns wide", state, width, height, number+1, got)
+		}
+	}
+}
+
+func TestViewFitsTheTerminalInEveryState(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {58, 16}, {200, 60}} {
+		f := startFixture(t, `{"model": "opus", "permissions": {"allow": ["Read", "Bash(npm run test:*)"]}}`)
+		f.model.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		assertFits(t, f.model, size[0], size[1], "sidebar")
+		selectSection(t, f.model, "Model and responses")
+		selectRow(t, f.model, "effortLevel")
+		assertFits(t, f.model, size[0], size[1], "rows")
+		press(f.model, "enter")
+		assertFits(t, f.model, size[0], size[1], "picker")
+		press(f.model, "esc", "e")
+		assertFits(t, f.model, size[0], size[1], "json editor")
+		press(f.model, "esc", "?")
+		assertFits(t, f.model, size[0], size[1], "help")
+		press(f.model, "esc", "b")
+		assertFits(t, f.model, size[0], size[1], "builder")
+		press(f.model, "a")
+		assertFits(t, f.model, size[0], size[1], "builder picker")
+	}
+}
+
+func writeCapturedPayload(t *testing.T, f fixture) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "statusline", "testdata", "payload.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := statusline.Capture(f.capturePath, raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBuilderPreviewsWithThePayloadClaudeCodeLastSent(t *testing.T) {
+	f := newFixture(t, "")
+	writeCapturedPayload(t, f)
+	f = f.start(t)
+	press(f.model, "b")
+	view := screen(f.model)
+	if !strings.Contains(view, "Opus 5.5") || !strings.Contains(view, "52%") {
+		t.Fatalf("preview does not show the captured values:\n%s", view)
+	}
+	if !strings.Contains(view, "live data") {
+		t.Fatalf("preview should say it uses captured data:\n%s", view)
+	}
+}
+
+func TestBuilderFallsBackToTranscriptThenToLabelledExampleValues(t *testing.T) {
+	withTranscript := newFixture(t, "")
+	transcript, _ := os.ReadFile(filepath.Join("..", "statusline", "testdata", "transcript.jsonl"))
+	transcriptPath := filepath.Join(withTranscript.home, ".claude", "projects", "app", "session.jsonl")
+	os.MkdirAll(filepath.Dir(transcriptPath), 0o755)
+	os.WriteFile(transcriptPath, transcript, 0o644)
+	withTranscript = withTranscript.start(t)
+	press(withTranscript.model, "b")
+	view := screen(withTranscript.model)
+	if !strings.Contains(view, "claude-opus-5-5") || !strings.Contains(view, "partial data") {
+		t.Fatalf("expected transcript data with a partial-data label:\n%s", view)
+	}
+	bare := startFixture(t, "")
+	press(bare.model, "b")
+	if view := screen(bare.model); !strings.Contains(view, "example values") {
+		t.Fatalf("without any real data the preview must be labelled as an example:\n%s", view)
+	}
+}
+
+func TestBuilderEditsTheLayout(t *testing.T) {
+	f := newFixture(t, "")
+	writeCapturedPayload(t, f)
+	f = f.start(t)
+	press(f.model, "b")
+	before := len(f.model.builder.config.Lines[0])
+	press(f.model, "a")
+	choosePickerOption(t, f.model, "Claude Code version")
+	line := f.model.builder.config.Lines[0]
+	if len(line) != before+1 || line[1].Kind != "version" {
+		t.Fatalf("segment not inserted after the selection: %+v", line)
+	}
+	if !strings.Contains(screen(f.model), "v2.1.340") {
+		t.Fatal("preview does not show the new segment")
+	}
+	press(f.model, "shift+right")
+	if f.model.builder.config.Lines[0][2].Kind != "version" {
+		t.Fatalf("shift+right should move the segment: %+v", f.model.builder.config.Lines[0])
+	}
+	press(f.model, "c", "B")
+	moved := f.model.builder.config.Lines[0][2]
+	if moved.Color == "" || !moved.Bold {
+		t.Fatalf("colour and bold not applied: %+v", moved)
+	}
+	press(f.model, "left", "s")
+	if got := f.model.builder.config.Lines[0][1]; got.Kind != "directory" || got.Style != "path" {
+		t.Fatalf("s should cycle the style of the selected segment: %+v", got)
+	}
+	press(f.model, "right", "d")
+	if len(f.model.builder.config.Lines[0]) != before {
+		t.Fatal("d should delete the selected segment")
+	}
+	press(f.model, "n", "a")
+	choosePickerOption(t, f.model, "Custom text")
+	typeText(f.model, "hello")
+	press(f.model, "enter")
+	if lines := f.model.builder.config.Lines; len(lines) != 2 || lines[1][0].Text != "hello" {
+		t.Fatalf("second line not built: %+v", lines)
+	}
+}
+
+func TestBuilderInstallWritesTheSettingAndTheLayout(t *testing.T) {
+	f := startFixture(t, "")
+	press(f.model, "b", "+", "+", "i")
+	value, found := userValue(f.model, "statusLine")
+	if !found {
+		t.Fatal("install should stage the statusLine setting")
+	}
+	want := `{"type":"command","command":"/opt/tools/cc-settings statusline --padding 2","padding":2}`
+	if got := jsondoc.Compact(value); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	press(f.model, "ctrl+s")
+	saved, _ := os.ReadFile(f.userPath)
+	if !strings.Contains(string(saved), `"command": "/opt/tools/cc-settings statusline --padding 2"`) {
+		t.Fatalf("settings file:\n%s", saved)
+	}
+	layout, existed, err := statusline.LoadConfig(f.configPath)
+	if err != nil || !existed || len(layout.Lines) == 0 {
+		t.Fatalf("layout file not written: existed=%v err=%v", existed, err)
+	}
+}
+
+func TestBuilderLayoutChangesCountAsUnsaved(t *testing.T) {
+	f := startFixture(t, "")
+	press(f.model, "b", "c")
+	if isQuit(press(f.model, "q")) {
+		t.Fatal("an unsaved layout must trigger the quit confirmation")
+	}
+	press(f.model, "n", "ctrl+s")
+	if _, existed, _ := statusline.LoadConfig(f.configPath); !existed {
+		t.Fatal("ctrl+s should save the layout")
+	}
+	if !isQuit(press(f.model, "q")) {
+		t.Fatal("nothing is unsaved after ctrl+s")
+	}
+}
+
+func TestJSONEditorKeepsLongDocumentsIntact(t *testing.T) {
+	var rules []string
+	for index := 0; index < 400; index++ {
+		rules = append(rules, `"Bash(command-`+strings.Repeat("x", 40)+`-`+string(rune('a'+index%26))+`)"`)
+	}
+	f := startFixture(t, `{"hooks": {"Stop": [`+strings.Join(rules, ",")+`]}}`)
+	selectSection(t, f.model, "Permission settings")
+	selectRow(t, f.model, "hooks")
+	press(f.model, "enter")
+	editor := f.model.editor.(*jsonEditor)
+	if lines := strings.Count(editor.area.Value(), "\n"); lines < 400 {
+		t.Fatalf("the editor holds only %d lines of a 400-item document", lines)
+	}
+	press(f.model, "ctrl+s")
+	if f.model.store.PendingCount() != 0 {
+		t.Fatal("applying an unchanged document must not create a pending change")
+	}
+}

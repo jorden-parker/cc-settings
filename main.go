@@ -38,6 +38,5 @@ func run(arguments []string, input io.Reader, output, errorOutput io.Writer) int
 		fmt.Fprint(output, usage)
 		return 0
 	}
-	fmt.Fprint(errorOutput, usage)
-	return 2
+	return runEditor(arguments, errorOutput)
 }

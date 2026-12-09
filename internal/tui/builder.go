@@ -1,0 +1,616 @@
+package tui
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/jorden-parker/cc-settings/internal/jsondoc"
+	"github.com/jorden-parker/cc-settings/internal/settings"
+	"github.com/jorden-parker/cc-settings/internal/statusline"
+)
+
+const (
+	sourceCaptured   = "captured"
+	sourceTranscript = "transcript"
+	sourceExample    = "example"
+)
+
+var (
+	sourceOrder            = []string{sourceCaptured, sourceTranscript, sourceExample}
+	refreshIntervalChoices = []int{0, 1, 2, 5, 10, 30, 60}
+)
+
+type builder struct {
+	options         StatusLineOptions
+	store           *settings.Store
+	config          statusline.Config
+	dirty           bool
+	line            int
+	segment         int
+	payload         statusline.Payload
+	source          string
+	sourceLabel     string
+	preferredSource string
+	padding         int
+	refreshInterval int
+	gitResults      map[string]gitResult
+	transcriptPath  string
+	transcriptTime  time.Time
+	transcriptData  statusline.Payload
+}
+
+type gitResult struct {
+	status statusline.GitStatus
+	found  bool
+}
+
+func newBuilder(options StatusLineOptions, store *settings.Store) *builder {
+	built := &builder{options: options, store: store, preferredSource: sourceCaptured}
+	built.config, _, _ = statusline.LoadConfig(options.ConfigPath)
+	if len(built.config.Lines) == 0 {
+		built.config.Lines = [][]statusline.Segment{{}}
+	}
+	if value, _, found := store.Effective([]string{"statusLine", "padding"}); found {
+		built.padding = numberOf(value)
+	}
+	if value, _, found := store.Effective([]string{"statusLine", "refreshInterval"}); found {
+		built.refreshInterval = numberOf(value)
+	}
+	built.loadPayload()
+	return built
+}
+
+func numberOf(value any) int {
+	number, isNumber := value.(json.Number)
+	if !isNumber {
+		return 0
+	}
+	parsed, err := strconv.Atoi(number.String())
+	if err != nil {
+		return 0
+	}
+	return parsed
+}
+
+func describeAge(age time.Duration) string {
+	switch {
+	case age < 5*time.Second:
+		return "just now"
+	case age < time.Minute:
+		return fmt.Sprintf("%d seconds ago", int(age.Seconds()))
+	case age < time.Hour:
+		return fmt.Sprintf("%d minutes ago", int(age.Minutes()))
+	case age < 48*time.Hour:
+		return fmt.Sprintf("%d hours ago", int(age.Hours()))
+	}
+	return fmt.Sprintf("%d days ago", int(age.Hours()/24))
+}
+
+func shortSession(identifier string) string {
+	if len(identifier) > 8 {
+		return identifier[:8]
+	}
+	return identifier
+}
+
+func (b *builder) loadSource(name string) bool {
+	now := b.options.Now()
+	switch name {
+	case sourceCaptured:
+		payload, capturedAt, err := statusline.LoadCaptured(b.options.CapturePath)
+		if err != nil {
+			return false
+		}
+		b.payload = payload
+		b.sourceLabel = fmt.Sprintf("live data: the payload Claude Code sent %s (session %s). Updates while Claude Code runs.", describeAge(now.Sub(capturedAt)), shortSession(payload.SessionID))
+	case sourceTranscript:
+		path := statusline.NewestTranscript(b.options.ProjectsDirectory)
+		if path == "" {
+			return false
+		}
+		payload, err := b.transcriptPayload(path)
+		if err != nil {
+			return false
+		}
+		b.payload = payload
+		b.sourceLabel = fmt.Sprintf("partial data rebuilt from your latest transcript (session %s). Cost, limits and percentages are not in a transcript; they appear once this status line has run in Claude Code.", shortSession(payload.SessionID))
+	default:
+		b.payload = statusline.ExamplePayload(now)
+		b.sourceLabel = "example values, not your data. Install the status line and use Claude Code once to preview with real data."
+	}
+	b.source = name
+	return true
+}
+
+func (b *builder) transcriptPayload(path string) (statusline.Payload, error) {
+	modified := statusline.ModifiedTime(path)
+	if path == b.transcriptPath && modified.Equal(b.transcriptTime) {
+		return b.transcriptData, nil
+	}
+	payload, err := statusline.PayloadFromTranscript(path)
+	if err != nil {
+		return statusline.Payload{}, err
+	}
+	b.transcriptPath, b.transcriptTime, b.transcriptData = path, modified, payload
+	return payload, nil
+}
+
+func (b *builder) loadPayload() {
+	b.gitResults = map[string]gitResult{}
+	start := 0
+	for index, name := range sourceOrder {
+		if name == b.preferredSource {
+			start = index
+		}
+	}
+	for offset := range sourceOrder {
+		if b.loadSource(sourceOrder[(start+offset)%len(sourceOrder)]) {
+			return
+		}
+	}
+}
+
+func (b *builder) cycleSource() {
+	for index, name := range sourceOrder {
+		if name == b.source {
+			b.preferredSource = sourceOrder[(index+1)%len(sourceOrder)]
+		}
+	}
+	b.loadPayload()
+}
+
+func (b *builder) environment(maxWidth int) statusline.Environment {
+	return statusline.Environment{
+		Now:      b.options.Now(),
+		Home:     b.options.Home,
+		MaxWidth: maxWidth,
+		Git: func(directory string) (statusline.GitStatus, bool) {
+			if b.source == sourceExample {
+				return statusline.GitStatus{Branch: "main", Staged: 1, Modified: 2}, true
+			}
+			if cached, known := b.gitResults[directory]; known {
+				return cached.status, cached.found
+			}
+			var result gitResult
+			if b.options.Git != nil {
+				result.status, result.found = b.options.Git(directory)
+			}
+			b.gitResults[directory] = result
+			return result.status, result.found
+		},
+	}
+}
+
+func (b *builder) currentLine() []statusline.Segment {
+	return b.config.Lines[b.line]
+}
+
+func (b *builder) selected() *statusline.Segment {
+	if b.segment < 0 || b.segment >= len(b.currentLine()) {
+		return nil
+	}
+	return &b.config.Lines[b.line][b.segment]
+}
+
+func (b *builder) clampSelection() {
+	b.line = max(0, min(b.line, len(b.config.Lines)-1))
+	b.segment = max(0, min(b.segment, len(b.currentLine())-1))
+}
+
+func (b *builder) insert(segment statusline.Segment) {
+	line := b.currentLine()
+	position := min(b.segment+1, len(line))
+	if len(line) == 0 {
+		position = 0
+	}
+	line = append(line, statusline.Segment{})
+	copy(line[position+1:], line[position:])
+	line[position] = segment
+	b.config.Lines[b.line] = line
+	b.segment = position
+	b.dirty = true
+}
+
+func (b *builder) removeSelected() {
+	line := b.currentLine()
+	if b.selected() == nil {
+		if len(b.config.Lines) > 1 {
+			b.config.Lines = append(b.config.Lines[:b.line], b.config.Lines[b.line+1:]...)
+			b.dirty = true
+		}
+		return
+	}
+	b.config.Lines[b.line] = append(line[:b.segment], line[b.segment+1:]...)
+	b.dirty = true
+}
+
+func (b *builder) moveSelected(offset int) {
+	line := b.currentLine()
+	target := b.segment + offset
+	if b.selected() == nil || target < 0 || target >= len(line) {
+		return
+	}
+	line[b.segment], line[target] = line[target], line[b.segment]
+	b.segment = target
+	b.dirty = true
+}
+
+func cycle(choices []string, current string) string {
+	for index, choice := range choices {
+		if choice == current {
+			return choices[(index+1)%len(choices)]
+		}
+	}
+	return choices[0]
+}
+
+func (b *builder) cycleStyle() {
+	segment := b.selected()
+	if segment == nil {
+		return
+	}
+	kind, known := statusline.KindNamed(segment.Kind)
+	if !known || len(kind.Styles) < 2 {
+		return
+	}
+	names := make([]string, len(kind.Styles))
+	for index, style := range kind.Styles {
+		names[index] = style.Name
+	}
+	segment.Style = cycle(names, segment.Style)
+	b.dirty = true
+}
+
+func (b *builder) cycleColor() {
+	segment := b.selected()
+	if segment == nil {
+		return
+	}
+	kind, _ := statusline.KindNamed(segment.Kind)
+	var choices []string
+	for _, name := range statusline.ColorNames {
+		if name == "auto" && !kind.AutoColor {
+			continue
+		}
+		choices = append(choices, name)
+	}
+	segment.Color = cycle(choices, segment.Color)
+	b.dirty = true
+}
+
+func (b *builder) kindPicker() editor {
+	kinds := statusline.Kinds()
+	options := make([]pickerOption, len(kinds))
+	for index, kind := range kinds {
+		current := statusline.StripControlSequences(statusline.RenderSegment(statusline.Segment{Kind: kind.Name, Text: "your text"}, b.payload, b.environment(0)))
+		description := "no data right now"
+		if current != "" {
+			description = "now: " + current
+		}
+		options[index] = pickerOption{label: kind.Title, description: description + " · " + kind.Source}
+	}
+	return &pickerEditor{heading: "Add a segment", options: options, choose: func(m *Model, index int) editor {
+		segment := statusline.Segment{Kind: kinds[index].Name}
+		if kinds[index].AutoColor {
+			segment.Color = "auto"
+		}
+		b.insert(segment)
+		if segment.Kind == "text" {
+			return b.textInput("Text to show", func(target *statusline.Segment, text string) { target.Text = text })
+		}
+		return nil
+	}}
+}
+
+func (b *builder) textInput(heading string, assign func(target *statusline.Segment, text string)) editor {
+	initial := ""
+	if segment := b.selected(); segment != nil {
+		if strings.HasPrefix(heading, "Prefix") {
+			initial = segment.Prefix
+		} else {
+			initial = segment.Text
+		}
+	}
+	return newInputEditor(heading, "Spaces count. Leave empty and press enter to clear.", initial, func(m *Model, text string) (editor, error) {
+		if segment := b.selected(); segment != nil {
+			assign(segment, text)
+			b.dirty = true
+		}
+		return nil, nil
+	})
+}
+
+func (b *builder) handleKey(m *Model, name string) tea.Cmd {
+	switch name {
+	case "esc":
+		m.focus = focusSidebar
+	case "left", "h":
+		b.segment--
+	case "right", "l":
+		b.segment++
+	case "up", "k":
+		b.line--
+	case "down", "j":
+		b.line++
+	case "a":
+		m.editor = b.kindPicker()
+	case "d", "x", "delete", "backspace":
+		b.removeSelected()
+	case "H", "shift+left":
+		b.moveSelected(-1)
+	case "L", "shift+right":
+		b.moveSelected(1)
+	case "n":
+		lines := append(b.config.Lines, nil)
+		copy(lines[b.line+2:], lines[b.line+1:])
+		lines[b.line+1] = []statusline.Segment{}
+		b.config.Lines = lines
+		b.line++
+		b.segment = 0
+		b.dirty = true
+	case "s":
+		b.cycleStyle()
+	case "enter":
+		if segment := b.selected(); segment != nil && segment.Kind == "text" {
+			m.editor = b.textInput("Text to show", func(target *statusline.Segment, text string) { target.Text = text })
+		} else {
+			b.cycleStyle()
+		}
+	case "c":
+		b.cycleColor()
+	case "B":
+		if segment := b.selected(); segment != nil {
+			segment.Bold = !segment.Bold
+			b.dirty = true
+		}
+	case "p":
+		if b.selected() != nil {
+			m.editor = b.textInput("Prefix shown before the value, such as an icon or a label", func(target *statusline.Segment, text string) { target.Prefix = text })
+		}
+	case "S":
+		current := b.config.Separator
+		if current == "" {
+			current = statusline.DefaultSeparator
+		}
+		b.config.Separator = cycle(statusline.SeparatorChoices, current)
+		b.dirty = true
+	case "D":
+		b.cycleSource()
+	case "+", "=":
+		b.padding = min(b.padding+1, 10)
+	case "-", "_":
+		b.padding = max(b.padding-1, 0)
+	case "R":
+		for index, choice := range refreshIntervalChoices {
+			if choice == b.refreshInterval {
+				b.refreshInterval = refreshIntervalChoices[(index+1)%len(refreshIntervalChoices)]
+				break
+			}
+		}
+	case "i":
+		b.install(m)
+	}
+	b.clampSelection()
+	return nil
+}
+
+func (b *builder) command() string {
+	binary := b.options.BinaryPath
+	if strings.ContainsAny(binary, " \t") {
+		binary = `"` + binary + `"`
+	}
+	command := binary + " statusline"
+	if b.padding > 0 {
+		command += " --padding " + strconv.Itoa(b.padding)
+	}
+	return command
+}
+
+func (b *builder) usesKind(kind string) bool {
+	for _, line := range b.config.Lines {
+		for _, segment := range line {
+			if segment.Kind == kind {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (b *builder) install(m *Model) {
+	if err := m.store.CanEdit(m.scope); err != nil {
+		m.complain("%v", err)
+		return
+	}
+	setting := jsondoc.NewObject()
+	setting.Set("type", "command")
+	setting.Set("command", b.command())
+	if b.padding > 0 {
+		setting.Set("padding", json.Number(strconv.Itoa(b.padding)))
+	}
+	if b.refreshInterval > 0 {
+		setting.Set("refreshInterval", json.Number(strconv.Itoa(b.refreshInterval)))
+	}
+	if b.usesKind("vim") {
+		setting.Set("hideVimModeIndicator", true)
+	}
+	if err := m.store.Set(m.scope, []string{"statusLine"}, setting); err != nil {
+		m.complain("%v", err)
+		return
+	}
+	b.dirty = true
+	if strings.Contains(b.options.BinaryPath, "go-build") {
+		m.complain("Staged, but this binary runs from a temporary build folder. Install it with `go install` and run the builder from there, or the command will stop working.")
+		return
+	}
+	m.say("Status line staged for %s settings. Press ctrl+s to save; Claude Code uses it from its next status line update.", m.scope.Title())
+}
+
+func (b *builder) saveLayout() error {
+	var kept [][]statusline.Segment
+	for _, line := range b.config.Lines {
+		if len(line) > 0 {
+			kept = append(kept, line)
+		}
+	}
+	saved := b.config
+	saved.Lines = kept
+	if err := statusline.SaveConfig(b.options.ConfigPath, saved); err != nil {
+		return err
+	}
+	b.dirty = false
+	return nil
+}
+
+func (b *builder) installStatus(m *Model) string {
+	value, scope, found := m.store.Effective([]string{"statusLine", "command"})
+	command, _ := value.(string)
+	switch {
+	case !found:
+		return "not installed. Press i to stage it for " + m.scope.Title() + " settings."
+	case strings.Contains(command, filepath.Base(b.options.BinaryPath)+" statusline") || strings.Contains(command, b.options.BinaryPath):
+		state := "installed in " + scope.Title() + " settings"
+		if m.store.IsModified(scope, []string{"statusLine"}) {
+			state += " (staged, not saved yet)"
+		}
+		if command != b.command() {
+			state += ". Padding changed: press i to update the command"
+		}
+		return state
+	}
+	return "another status line command is set in " + scope.Title() + " settings (" + command + "). Press i to replace it in " + m.scope.Title() + " settings."
+}
+
+func (b *builder) view(m *Model, width, height int) string {
+	previewWidth := max(10, width-2)
+	rendered := statusline.Render(b.config, b.payload, b.environment(previewWidth))
+	lines := []string{styleHeading.Render("Status line builder")}
+	for _, labelLine := range strings.Split(wrap(b.sourceLabel, width), "\n") {
+		labelStyle := styleGood
+		if b.source != sourceCaptured {
+			labelStyle = styleWarn
+		}
+		lines = append(lines, labelStyle.Render(labelLine))
+	}
+	lines = append(lines, styleDim.Render(strings.Repeat("─", width)))
+	if rendered == "" {
+		lines = append(lines, styleDim.Render("  (nothing to show: every segment is hidden with this data)"))
+	}
+	for _, previewLine := range strings.Split(rendered, "\n") {
+		if previewLine != "" {
+			lines = append(lines, "  "+previewLine)
+		}
+	}
+	lines = append(lines, styleDim.Render(strings.Repeat("─", width)))
+	separator := b.config.Separator
+	if separator == "" {
+		separator = statusline.DefaultSeparator
+	}
+	lines = append(lines, styleHeading.Render("Layout")+styleDim.Render(fmt.Sprintf("   separator %q · dimmed segments have no data right now", separator)))
+	for lineIndex, line := range b.config.Lines {
+		lines = append(lines, b.layoutLines(lineIndex, line, width, m.focus == focusRows)...)
+	}
+	lines = append(lines, "")
+	lines = append(lines, b.selectionLines(width)...)
+	lines = append(lines, "", styleHeading.Render("Install"))
+	refresh := "on events only"
+	if b.refreshInterval > 0 {
+		refresh = fmt.Sprintf("events and every %ds", b.refreshInterval)
+	}
+	lines = append(lines, truncate(fmt.Sprintf("  scope %s (1-3) · padding %d (+/-) · refresh %s (R)", m.scope.Title(), b.padding, refresh), width))
+	for _, statusLineText := range strings.Split(wrap("  "+b.installStatus(m), width), "\n") {
+		lines = append(lines, styleDim.Render(statusLineText))
+	}
+	keys := []string{
+		"←→ segment · ↑↓ line · a add · d delete · shift+←→ move · n new line",
+		"s style · c colour · B bold · p prefix · S separator · D data source · i install",
+	}
+	if len(lines)+len(keys)+1 <= height {
+		lines = append(lines, "")
+		for _, keyLine := range keys {
+			lines = append(lines, styleDim.Render(truncate(keyLine, width)))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (b *builder) layoutLines(lineIndex int, line []statusline.Segment, width int, focused bool) []string {
+	prefix := fmt.Sprintf(" %d  ", lineIndex+1)
+	if len(line) == 0 {
+		text := "(empty line: press a to add a segment)"
+		if lineIndex == b.line && focused {
+			return []string{styleAccent.Render(prefix) + styleSelected.Render(text)}
+		}
+		return []string{styleDim.Render(prefix + text)}
+	}
+	var rows []string
+	current := prefix
+	currentWidth := len(prefix)
+	for segmentIndex, segment := range line {
+		label := segment.Kind
+		if segment.Style != "" {
+			label += ":" + segment.Style
+		}
+		chip := "[" + label + "]"
+		chipWidth := statusline.DisplayWidth(chip) + 1
+		if currentWidth+chipWidth > width && currentWidth > len(prefix) {
+			rows = append(rows, current)
+			current = strings.Repeat(" ", len(prefix))
+			currentWidth = len(prefix)
+		}
+		switch {
+		case lineIndex == b.line && segmentIndex == b.segment && focused:
+			current += styleChipSelected.Render(chip) + " "
+		case lineIndex == b.line && segmentIndex == b.segment:
+			current += styleAccent.Render(chip) + " "
+		case statusline.RenderSegment(segment, b.payload, b.environment(0)) == "":
+			current += styleDim.Render(chip) + " "
+		default:
+			current += chip + " "
+		}
+		currentWidth += chipWidth
+	}
+	return append(rows, current)
+}
+
+func (b *builder) selectionLines(width int) []string {
+	segment := b.selected()
+	if segment == nil {
+		return []string{styleHeading.Render("Selected segment"), styleDim.Render("  none: this line is empty")}
+	}
+	kind, _ := statusline.KindNamed(segment.Kind)
+	styleTitle := ""
+	for _, style := range kind.Styles {
+		if style.Name == segment.Style {
+			styleTitle = style.Title
+		}
+	}
+	color := segment.Color
+	if color == "" {
+		color = "terminal default"
+	}
+	bold := "no"
+	if segment.Bold {
+		bold = "yes"
+	}
+	lines := []string{
+		styleHeading.Render("Selected segment") + "  " + styleAccent.Render(kind.Title),
+		truncate(fmt.Sprintf("  style: %s · colour: %s · bold: %s · prefix: %q", styleTitle, color, bold, segment.Prefix), width),
+	}
+	for _, sourceLine := range strings.Split(wrap("  data: "+kind.Source, width), "\n") {
+		lines = append(lines, styleDim.Render(sourceLine))
+	}
+	now := statusline.RenderSegment(*segment, b.payload, b.environment(0))
+	if now == "" {
+		lines = append(lines, styleWarn.Render(truncate("  now:  no data in this payload, so this segment is hidden", width)))
+	} else {
+		lines = append(lines, "  now:  "+now)
+	}
+	return lines
+}
