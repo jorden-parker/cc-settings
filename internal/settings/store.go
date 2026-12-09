@@ -174,9 +174,6 @@ func (s *Store) Reload() {
 		if scope == ScopeProject && paths[scope] == s.locations.User {
 			file.Unavailable = "the current directory is your home directory, so this would be the user file"
 		}
-		if scope == ScopeLocal && filepath.Dir(paths[scope]) == filepath.Dir(s.locations.User) {
-			file.Unavailable = "the current directory is your home directory; start in a project to edit its local settings"
-		}
 		file.saved, file.Exists, file.Err = readDocument(file.Path)
 		if file.saved == nil {
 			file.saved = jsondoc.NewObject()
