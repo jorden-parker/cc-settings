@@ -49,6 +49,8 @@ Your status line layout in `~/.config/cc-settings` is kept unless you pass `--pu
 | zsh | `~/.local/share/cc-settings/completion.zsh` | one line added to `.zshrc` |
 | bash | `~/.local/share/bash-completion/completions/cc-settings` | the [bash-completion](https://github.com/scop/bash-completion) package |
 
+Pressing Tab right after `cc-settings ` lists the flags (`--file`, `--project`) together with the commands, and after a command it lists that command's flags, so a menu such as [fzf-tab](https://github.com/Aloxaf/fzf-tab) can search them without a `-` typed first. In zsh the completion registers itself again before each prompt if a later `compinit` (a plugin manager's, for example) dropped it.
+
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honoured. To set completions up yourself, `cc-settings completion <bash|zsh|fish>` prints the script; without the bash-completion package, add `source <(cc-settings completion bash)` to your bash profile.
 
 ## Use
