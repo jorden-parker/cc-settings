@@ -51,12 +51,12 @@ type editorOptions struct {
 	files   pathList
 }
 
-const mostNamedFiles = 5
+const mostNamedFiles = 9
 
 func editorFlagSet(options *editorOptions) *flag.FlagSet {
 	flags := flag.NewFlagSet(programName, flag.ContinueOnError)
 	flags.StringVar(&options.project, "project", ".", "project directory whose .claude settings to edit")
-	flags.Var(&options.files, "file", "also open this settings file, wherever it is; repeat for more files")
+	flags.Var(&options.files, "file", "edit only this settings file, wherever it is; repeat for more files")
 	return flags
 }
 
@@ -95,26 +95,20 @@ func buildEditor(arguments []string, errorOutput io.Writer) (model *tui.Model, e
 		locations.Files = append(locations.Files, path)
 	}
 	store := settings.Open(locations)
-	if len(store.Scopes()) > len(settings.AllScopes)+mostNamedFiles {
+	if len(store.NamedScopes()) > mostNamedFiles {
 		fmt.Fprintf(errorOutput, "cc-settings: --file opens at most %d files at once\n", mostNamedFiles)
 		return nil, 2
 	}
-	initialScope := settings.ScopeUser
-	for index, path := range locations.Files {
-		scope := store.ScopeForFile(path)
+	for _, scope := range store.NamedScopes() {
 		if err := store.File(scope).Err; err != nil {
 			fmt.Fprintln(errorOutput, "cc-settings:", err)
 			return nil, 1
 		}
-		if index == 0 {
-			initialScope = scope
-		}
 	}
 	return tui.New(tui.Options{
-		Catalog:      catalog.Load(),
-		Store:        store,
-		StatusLine:   tui.DefaultStatusLineOptions(environment.Home, configDirectory),
-		InitialScope: initialScope,
+		Catalog:    catalog.Load(),
+		Store:      store,
+		StatusLine: tui.DefaultStatusLineOptions(environment.Home, configDirectory),
 		Refresh: func() (catalog.Catalog, error) {
 			refreshed, _, err := refreshCatalog()
 			return refreshed, err

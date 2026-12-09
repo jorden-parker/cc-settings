@@ -211,6 +211,16 @@ func (s *Store) ScopeForFile(path string) Scope {
 	return FileScope(path)
 }
 
+func (s *Store) NamedScopes() []Scope {
+	var named []Scope
+	for _, path := range s.locations.Files {
+		if scope := s.ScopeForFile(path); !slices.Contains(named, scope) {
+			named = append(named, scope)
+		}
+	}
+	return named
+}
+
 func (s *Store) Scopes() []Scope {
 	return append(append([]Scope{}, AllScopes...), s.fileScopes...)
 }

@@ -29,6 +29,7 @@ var (
 type builder struct {
 	options         StatusLineOptions
 	store           *settings.Store
+	fileScope       settings.Scope
 	config          statusline.Config
 	dirty           bool
 	line            int
@@ -51,16 +52,37 @@ type gitResult struct {
 	found  bool
 }
 
-func newBuilder(options StatusLineOptions, store *settings.Store) *builder {
-	built := &builder{options: options, store: store, preferredSource: sourceCaptured}
+func (b *builder) settingInEffect(path []string) (any, settings.Scope, bool) {
+	if b.fileScope != "" {
+		value, found := b.store.Value(b.fileScope, path)
+		return value, b.fileScope, found
+	}
+	return b.store.Effective(path)
+}
+
+func (b *builder) adopt(source *builder) {
+	if b == source {
+		return
+	}
+	b.config = statusline.Config{Separator: source.config.Separator}
+	for _, line := range source.config.Lines {
+		b.config.Lines = append(b.config.Lines, append([]statusline.Segment{}, line...))
+	}
+	b.padding, b.refreshInterval = source.padding, source.refreshInterval
+	b.dirty = true
+	b.clampSelection()
+}
+
+func newBuilder(options StatusLineOptions, store *settings.Store, fileScope settings.Scope) *builder {
+	built := &builder{options: options, store: store, fileScope: fileScope, preferredSource: sourceCaptured}
 	built.config, _, _ = statusline.LoadConfig(options.ConfigPath)
 	if len(built.config.Lines) == 0 {
 		built.config.Lines = [][]statusline.Segment{{}}
 	}
-	if value, _, found := store.Effective([]string{"statusLine", "padding"}); found {
+	if value, _, found := built.settingInEffect([]string{"statusLine", "padding"}); found {
 		built.padding = numberOf(value)
 	}
-	if value, _, found := store.Effective([]string{"statusLine", "refreshInterval"}); found {
+	if value, _, found := built.settingInEffect([]string{"statusLine", "refreshInterval"}); found {
 		built.refreshInterval = numberOf(value)
 	}
 	built.loadPayload()
@@ -150,7 +172,7 @@ func (b *builder) ownsCommand(command string) bool {
 }
 
 func (b *builder) installState() (installed, saved bool) {
-	value, scope, found := b.store.Effective([]string{"statusLine", "command"})
+	value, scope, found := b.settingInEffect([]string{"statusLine", "command"})
 	command, _ := value.(string)
 	installed = found && b.ownsCommand(command)
 	return installed, installed && !b.store.IsModified(scope, []string{"statusLine"})
@@ -475,6 +497,8 @@ func (b *builder) handleKey(m *Model, name string) tea.Cmd {
 		}
 	case "i":
 		b.install(m)
+	case "A":
+		m.offerStatusLineForAllConfigs()
 	}
 	b.clampSelection()
 	return nil
@@ -486,6 +510,13 @@ func (b *builder) command() string {
 		binary = `"` + binary + `"`
 	}
 	command := binary + " statusline"
+	if b.fileScope != "" {
+		layout := b.options.ConfigPath
+		if strings.ContainsAny(layout, " \t") {
+			layout = `"` + layout + `"`
+		}
+		command += " --config " + layout
+	}
 	if b.padding > 0 {
 		command += " --padding " + strconv.Itoa(b.padding)
 	}
@@ -504,9 +535,20 @@ func (b *builder) usesKind(kind string) bool {
 }
 
 func (b *builder) install(m *Model) {
-	if err := m.store.CanEdit(m.scope); err != nil {
+	if err := b.stageInstall(m.store, m.scope); err != nil {
 		m.complain("%v", err)
 		return
+	}
+	if strings.Contains(b.options.BinaryPath, "go-build") {
+		m.complain("Staged, but this binary runs from a temporary build folder. Install it with `go install` and run the builder from there, or the command will stop working.")
+		return
+	}
+	m.say("Status line staged for %s. Press ctrl+s to save; Claude Code uses it from its next status line update.", m.scope.Name())
+}
+
+func (b *builder) stageInstall(store *settings.Store, scope settings.Scope) error {
+	if err := store.CanEdit(scope); err != nil {
+		return err
 	}
 	setting := jsondoc.NewObject()
 	setting.Set("type", "command")
@@ -520,16 +562,11 @@ func (b *builder) install(m *Model) {
 	if b.usesKind("vim") {
 		setting.Set("hideVimModeIndicator", true)
 	}
-	if err := m.store.Set(m.scope, []string{"statusLine"}, setting); err != nil {
-		m.complain("%v", err)
-		return
+	if err := store.Set(scope, []string{"statusLine"}, setting); err != nil {
+		return err
 	}
 	b.dirty = true
-	if strings.Contains(b.options.BinaryPath, "go-build") {
-		m.complain("Staged, but this binary runs from a temporary build folder. Install it with `go install` and run the builder from there, or the command will stop working.")
-		return
-	}
-	m.say("Status line staged for %s. Press ctrl+s to save; Claude Code uses it from its next status line update.", m.scope.Name())
+	return nil
 }
 
 func (b *builder) saveLayout() error {
@@ -549,7 +586,7 @@ func (b *builder) saveLayout() error {
 }
 
 func (b *builder) installStatus(m *Model) string {
-	value, scope, found := m.valueInEffect([]string{"statusLine", "command"})
+	value, scope, found := b.settingInEffect([]string{"statusLine", "command"})
 	command, _ := value.(string)
 	switch {
 	case !found:
@@ -603,9 +640,12 @@ func (b *builder) view(m *Model, width, height int) string {
 	if b.refreshInterval > 0 {
 		refresh = fmt.Sprintf("events and every %ds", b.refreshInterval)
 	}
-	lines = append(lines, truncate(fmt.Sprintf("  scope %s (%s) · padding %d (+/-) · refresh %s (R)", m.scope.Title(), m.editableScopeKeys(), b.padding, refresh), width))
+	lines = append(lines, truncate(fmt.Sprintf("  scope %s%s · padding %d (+/-) · refresh %s (R)", m.scope.Title(), m.editableScopeKeys(), b.padding, refresh), width))
 	for _, statusLineText := range strings.Split(wrap("  "+b.installStatus(m), width), "\n") {
 		lines = append(lines, styleDim.Render(statusLineText))
+	}
+	if configs := m.allConfigs(); len(configs) > 1 {
+		lines = append(lines, styleDim.Render(truncate(fmt.Sprintf("  This layout belongs to %s alone. A uses it in all %d configs, after asking.", m.scope.Name(), len(configs)), width)))
 	}
 	keys := []string{
 		"←→ segment · ↑↓ line · a add · / search segments · d delete · shift+←→ move · n new line",

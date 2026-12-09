@@ -557,7 +557,40 @@ func (j *jsonEditor) view(width, height int) string {
 
 type helpEditor struct {
 	catalogNote string
-	namedFiles  [][2]string
+	tabKeys     [][2]string
+}
+
+type confirmEditor struct {
+	heading string
+	detail  string
+	files   []string
+	apply   func(m *Model)
+}
+
+func (c *confirmEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
+	key, isKey := msg.(tea.KeyPressMsg)
+	if !isKey {
+		return c, nil
+	}
+	if key.String() == "y" {
+		c.apply(m)
+		return nil, nil
+	}
+	m.say("Cancelled. Nothing was changed.")
+	return nil, nil
+}
+
+func (c *confirmEditor) hints() string {
+	return "y apply to every file listed · any other key cancels"
+}
+
+func (c *confirmEditor) view(width, height int) string {
+	lines := []string{styleHeading.Render(c.heading), ""}
+	for _, file := range c.files {
+		lines = append(lines, "  "+keepingTheEnd(file, width-2))
+	}
+	lines = append(lines, "", wrap(c.detail, width), "", styleWarn.Render("Press y to apply, any other key to cancel."))
+	return strings.Join(lines, "\n")
 }
 
 func (h *helpEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
@@ -572,12 +605,7 @@ func (h *helpEditor) hints() string {
 }
 
 func (h *helpEditor) view(width, height int) string {
-	entries := [][2]string{
-		{"1 2 3 4", "edit User, Project, Local settings; view Managed"},
-	}
-	for _, namedFile := range h.namedFiles {
-		entries = append(entries, [2]string{namedFile[0], "edit " + namedFile[1] + ", opened with --file"})
-	}
+	entries := append([][2]string{}, h.tabKeys...)
 	entries = append(entries, [][2]string{
 		{"tab ← →", "move between the section list and the settings"},
 		{"↑ ↓ pgup pgdn", "move"},
@@ -585,6 +613,7 @@ func (h *helpEditor) view(width, height int) string {
 		{"e", "edit the selected setting as raw JSON"},
 		{"x", "unset the setting in the active scope"},
 		{"u", "revert the unsaved change on the selected setting"},
+		{"A", "apply the selected setting, or the status line, to all configs; asks first"},
 		{"/", "search settings and environment variables by name, description or topic"},
 		{"/ in a picker", "narrow its options; in a list editor, its entries"},
 		{"/ in builder", "search the segments you can add, by name or data field"},
@@ -599,7 +628,7 @@ func (h *helpEditor) view(width, height int) string {
 	for _, entry := range entries {
 		lines = append(lines, styleAccent.Render(fmt.Sprintf("%-14s", entry[0]))+" "+entry[1])
 	}
-	lines = append(lines, "", styleDim.Render(wrap("Values shown dimmed with a scope name come from another settings file. Precedence, highest first: managed, local, project, user. A file opened with --file shows only its own values.", width)))
+	lines = append(lines, "", styleDim.Render(wrap("Values shown dimmed with a scope name come from another settings file. Precedence, highest first: managed, local, project, user. A file opened with --file shows only its own values, has its own status line, and hides Claude Code's own tabs.", width)))
 	lines = append(lines, styleDim.Render(wrap(h.catalogNote, width)))
 	return strings.Join(lines, "\n")
 }

@@ -425,6 +425,12 @@ func TestANamedFileThatIsAStandardFileUsesThatScope(t *testing.T) {
 	if got := store.Scopes(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("scopes %v", got)
 	}
+	if got := store.NamedScopes(); !reflect.DeepEqual(got, []Scope{ScopeUser, FileScope(elsewhere)}) {
+		t.Fatalf("named scopes %v", got)
+	}
+	if got := Open(box.store.Locations()).NamedScopes(); len(got) != 0 {
+		t.Fatalf("no file was named, got %v", got)
+	}
 	if store.ScopeForFile(userPath) != ScopeUser || store.ScopeForFile(elsewhere) != FileScope(elsewhere) {
 		t.Fatalf("scope for file: %v %v", store.ScopeForFile(userPath), store.ScopeForFile(elsewhere))
 	}

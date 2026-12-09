@@ -35,6 +35,14 @@ func truncate(text string, width int) string {
 	return ansi.Truncate(text, width, "…")
 }
 
+func keepingTheEnd(text string, width int) string {
+	excess := ansi.StringWidth(text) - width
+	if excess <= 0 {
+		return text
+	}
+	return ansi.TruncateLeft(text, excess+1, "…")
+}
+
 func wrap(text string, width int) string {
 	if width <= 4 {
 		return text
@@ -112,7 +120,7 @@ func (m *Model) scopeTabs(shortening tabShortening, activeTitleWidth int) string
 	if shortening < tabsWithoutProgramName {
 		parts = append(parts, styleHeading.Render("cc-settings"))
 	}
-	for index, scope := range m.store.Scopes() {
+	for index, scope := range m.tabs {
 		title := scope.Title()
 		if scope == m.scope {
 			if excess := ansi.StringWidth(title) - activeTitleWidth; excess > 0 {
@@ -144,17 +152,23 @@ func (m *Model) scopeTabsWithin(width int) string {
 }
 
 func (m *Model) editableScopeKeys() string {
-	keys := "1-3"
-	if named := m.namedFileKeys(); len(named) == 1 {
-		keys += ", " + named[0][0]
-	} else if len(named) > 1 {
-		keys += ", " + named[0][0] + "-" + named[len(named)-1][0]
+	editable := 0
+	for _, scope := range m.tabs {
+		if scope != settings.ScopeManaged {
+			editable++
+		}
 	}
-	return keys
+	if editable < 2 {
+		return ""
+	}
+	return fmt.Sprintf(" (1-%d)", editable)
 }
 
-func (m *Model) scopeKeyRange() string {
-	return fmt.Sprintf("1-%d", len(m.store.Scopes()))
+func (m *Model) scopeHint() string {
+	if len(m.tabs) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("1-%d scope · ", len(m.tabs))
 }
 
 func (m *Model) headerLine(width int) string {
@@ -184,11 +198,11 @@ func (m *Model) hintLine() string {
 	case m.typingFilter:
 		return "type to search names, descriptions and topics · enter keep results · esc clear"
 	case m.focus == focusSidebar:
-		return "↑↓ section · enter open · " + m.scopeKeyRange() + " scope · / search · b status line · ctrl+s save · ? help · q quit"
+		return "↑↓ section · enter open · " + m.scopeHint() + "/ search · b status line · ctrl+s save · ? help · q quit"
 	case m.showingBuilder():
 		return "a add · / search segments · d delete · enter style · c colour · i install · ctrl+s save · ? help"
 	}
-	return "enter edit · e JSON · x unset · u revert · " + m.scopeKeyRange() + " scope · / search · ctrl+s save · ? help · q quit"
+	return "enter edit · e JSON · x unset · u revert · " + m.scopeHint() + "/ search · ctrl+s save · ? help · q quit"
 }
 
 func (m *Model) messageLine() string {

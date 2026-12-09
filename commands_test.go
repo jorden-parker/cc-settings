@@ -309,8 +309,8 @@ func TestFileFlagOpensTheEditorOnThatFile(t *testing.T) {
 	} {
 		view := editorScreen(t, arguments...)
 		header := strings.SplitN(view, "\n", 2)[0]
-		if !strings.Contains(header, "5 claude-code/settings.json") {
-			t.Errorf("%v: header %q", arguments, header)
+		if !strings.Contains(header, "1 claude-code/settings.json") || strings.Contains(header, "User") || strings.Contains(header, "Managed") {
+			t.Errorf("%v: the named file should be the only tab: %q", arguments, header)
 		}
 		if !strings.Contains(view, "Environment variables 1") {
 			t.Errorf("%v: the editor should start on the named file:\n%s", arguments, view)
@@ -328,7 +328,7 @@ func TestFileFlagRepeatsAndReusesAStandardFile(t *testing.T) {
 	piModels := filepath.Join(isolated.home, "src", "loco", "pi", "models.json")
 	view := editorScreen(t, "--file", userSettings, "--file", path, "--file", piModels, "--file", path)
 	header := strings.SplitN(view, "\n", 2)[0]
-	if !strings.Contains(header, "5 claude-code/settings.json") || !strings.Contains(header, "6 pi/models.json") || strings.Contains(header, " 7 ") {
+	if !strings.Contains(header, "1 User") || !strings.Contains(header, "2 claude-code/settings.json") || !strings.Contains(header, "3 pi/models.json") || strings.Contains(header, " 4 ") {
 		t.Fatalf("header %q", header)
 	}
 	if !strings.Contains(view, "Environment variables 2") {
@@ -346,14 +346,83 @@ func TestFileFlagRejectsWhatItCannotOpen(t *testing.T) {
 		t.Fatalf("a folder: exit %d error %q", status, errorOutput)
 	}
 	tooMany := []string{}
-	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
 		tooMany = append(tooMany, "--file", filepath.Join(isolated.home, name+".json"))
 	}
-	if status, _, errorOutput := runCommand(t, "", tooMany...); status != 2 || !strings.Contains(errorOutput, "at most 5") {
-		t.Fatalf("six files: exit %d error %q", status, errorOutput)
+	if status, _, errorOutput := runCommand(t, "", tooMany...); status != 2 || !strings.Contains(errorOutput, "at most 9") {
+		t.Fatalf("ten files: exit %d error %q", status, errorOutput)
 	}
 	if status, _, errorOutput := runCommand(t, "", "--file", ""); status != 2 || !strings.Contains(errorOutput, "--file") {
 		t.Fatalf("an empty path: exit %d error %q", status, errorOutput)
+	}
+}
+
+func filesUnder(t *testing.T, folder string) map[string]string {
+	t.Helper()
+	contents := map[string]string{}
+	err := filepath.WalkDir(folder, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		contents[path] = string(content)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contents
+}
+
+func keyPress(name string) tea.KeyPressMsg {
+	switch name {
+	case "ctrl+s":
+		return tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	case "enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	}
+	return tea.KeyPressMsg{Code: []rune(name)[0], Text: name}
+}
+
+func TestFileSessionChangesNothingThatBelongsToClaudeCode(t *testing.T) {
+	isolated := isolateHome(t, "/bin/zsh")
+	path := writeNamedSettingsFile(t, isolated, `{"model": "qwen"}`)
+	userSettings := filepath.Join(isolated.claudeDir, "settings.json")
+	if err := os.WriteFile(userSettings, []byte(`{"model": "opus", "statusLine": {"type": "command", "command": "cc-settings statusline"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := statusline.SaveConfig(statusline.DefaultConfigPath(), statusline.Config{Lines: [][]statusline.Segment{{{Kind: "model"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	before := filesUnder(t, isolated.home)
+	var failure bytes.Buffer
+	model, _ := buildEditor([]string{"--file", path}, &failure)
+	if model == nil {
+		t.Fatalf("the editor did not start: %s", failure.String())
+	}
+	for _, key := range []string{"/", "m", "o", "d", "e", "l", "enter", "enter", "x", "enter", "b", "S", "n", "i", "ctrl+s"} {
+		model.Update(keyPress(key))
+	}
+	after := filesUnder(t, isolated.home)
+	layout := statusline.NamedConfigPath(statusline.DefaultConfigPath(), path)
+	for file, content := range after {
+		switch {
+		case file == path:
+			if !strings.Contains(content, "statusline --config "+layout) || !strings.Contains(content, `"model": "qwenx"`) {
+				t.Errorf("the named file should hold both changes:\n%s", content)
+			}
+		case file == layout:
+		case before[file] != content:
+			t.Errorf("%s was created or changed by a --file session:\n%s", file, content)
+		}
+	}
+	if _, saved := after[layout]; !saved {
+		t.Errorf("the named file's own layout was not saved; files: %v", after)
+	}
+	for file := range before {
+		if _, kept := after[file]; !kept {
+			t.Errorf("%s was removed", file)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,11 +26,10 @@ type StatusLineOptions struct {
 }
 
 type Options struct {
-	Catalog      catalog.Catalog
-	Store        *settings.Store
-	StatusLine   StatusLineOptions
-	Refresh      func() (catalog.Catalog, error)
-	InitialScope settings.Scope
+	Catalog    catalog.Catalog
+	Store      *settings.Store
+	StatusLine StatusLineOptions
+	Refresh    func() (catalog.Catalog, error)
 }
 
 type sectionKind int
@@ -78,7 +78,10 @@ type Model struct {
 	filter         string
 	typingFilter   bool
 	editor         editor
+	tabs           []settings.Scope
+	statusLine     StatusLineOptions
 	builder        *builder
+	builders       map[string]*builder
 	message        string
 	messageIsError bool
 	confirmingQuit bool
@@ -102,17 +105,20 @@ func New(options Options) *Model {
 		options.StatusLine.Now = time.Now
 	}
 	model := &Model{
-		catalog: options.Catalog,
-		store:   options.Store,
-		refresh: options.Refresh,
-		scope:   settings.ScopeUser,
-		width:   100,
-		height:  30,
+		catalog:    options.Catalog,
+		store:      options.Store,
+		refresh:    options.Refresh,
+		width:      100,
+		height:     30,
+		tabs:       options.Store.NamedScopes(),
+		statusLine: options.StatusLine,
+		builders:   map[string]*builder{},
 	}
-	if options.Store.File(options.InitialScope) != nil {
-		model.scope = options.InitialScope
+	if len(model.tabs) == 0 {
+		model.tabs = settings.AllScopes
 	}
-	model.builder = newBuilder(options.StatusLine, options.Store)
+	model.scope = model.tabs[0]
+	model.builder = model.builderFor(model.scope)
 	model.buildSections()
 	model.rebuildRows()
 	return model
@@ -295,11 +301,7 @@ func (m *Model) complain(format string, arguments ...any) {
 }
 
 func (m *Model) unsavedCount() int {
-	count := m.store.PendingCount()
-	if m.builder.dirty {
-		count++
-	}
-	return count
+	return m.store.PendingCount() + len(m.unsavedBuilders())
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -394,8 +396,8 @@ func (m *Model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		m.save()
 		return nil
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-		if scopes, index := m.store.Scopes(), int(name[0]-'1'); index < len(scopes) {
-			m.switchScope(scopes[index])
+		if index := int(name[0] - '1'); index < len(m.tabs) && len(m.tabs) > 1 {
+			m.switchScope(m.tabs[index])
 		}
 		return nil
 	case "/":
@@ -410,7 +412,7 @@ func (m *Model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		m.rebuildRows()
 		return nil
 	case "?":
-		m.editor = &helpEditor{catalogNote: m.catalogNote(), namedFiles: m.namedFileKeys()}
+		m.editor = &helpEditor{catalogNote: m.catalogNote(), tabKeys: m.tabKeys()}
 		return nil
 	case "b":
 		m.jumpToBuilder()
@@ -472,14 +474,136 @@ func (m *Model) handleFilterKey(key tea.KeyPressMsg) {
 	m.rebuildRows()
 }
 
-func (m *Model) namedFileKeys() [][2]string {
+func (m *Model) showsClaudeCodesOwnTabs() bool {
+	return len(m.store.NamedScopes()) == 0
+}
+
+func (m *Model) tabKeys() [][2]string {
+	if m.showsClaudeCodesOwnTabs() {
+		return [][2]string{{"1 2 3 4", "edit User, Project, Local settings; view Managed"}}
+	}
 	var keys [][2]string
-	for index, scope := range m.store.Scopes() {
-		if scope.IsFile() {
-			keys = append(keys, [2]string{strconv.Itoa(index + 1), scope.Title()})
-		}
+	for index, scope := range m.tabs {
+		keys = append(keys, [2]string{strconv.Itoa(index + 1), "edit " + scope.Name() + ", opened with --file"})
 	}
 	return keys
+}
+
+func (m *Model) allConfigs() []settings.Scope {
+	configs := []settings.Scope{settings.ScopeUser}
+	for _, scope := range m.tabs {
+		if scope.IsFile() {
+			configs = append(configs, scope)
+		}
+	}
+	return configs
+}
+
+const onlyOneConfigOpen = "Only Claude Code's own config is open. Start with --file <path> to open another config; then A applies to all of them."
+
+func (m *Model) configPaths(configs []settings.Scope) []string {
+	paths := make([]string, len(configs))
+	for index, config := range configs {
+		paths[index] = m.store.File(config).Path
+	}
+	return paths
+}
+
+func (m *Model) offerSettingForAllConfigs() {
+	current, ok := m.currentRow()
+	if !ok {
+		return
+	}
+	configs := m.allConfigs()
+	if len(configs) < 2 {
+		m.say("%s", onlyOneConfigOpen)
+		return
+	}
+	value, isSet := m.store.Value(m.scope, current.path)
+	if !isSet {
+		m.complain("%s is not set in %s, so there is no value to apply to the other configs.", current.label, m.scope.Name())
+		return
+	}
+	for _, config := range configs {
+		if reason := m.whyNotEditableIn(config, current); reason != "" {
+			m.complain("%s cannot go into %s: %s", current.label, config.Name(), reason)
+			return
+		}
+	}
+	path, label := current.path, current.label
+	m.editor = &confirmEditor{
+		heading: fmt.Sprintf("Set %s in all %d configs?", label, len(configs)),
+		detail:  "The value in " + m.scope.Name() + " is copied into each of these files. Nothing is written until you save with ctrl+s.",
+		files:   m.configPaths(configs),
+		apply: func(m *Model) {
+			for _, config := range configs {
+				if err := m.store.Set(config, path, value); err != nil {
+					m.complain("%v", err)
+					return
+				}
+			}
+			m.say("Set %s in %d configs (not saved yet). Press ctrl+s to save.", label, len(configs))
+		},
+	}
+}
+
+func (m *Model) offerStatusLineForAllConfigs() {
+	configs := m.allConfigs()
+	if len(configs) < 2 {
+		m.say("%s", onlyOneConfigOpen)
+		return
+	}
+	for _, config := range configs {
+		if err := m.store.CanEdit(config); err != nil {
+			m.complain("%v", err)
+			return
+		}
+	}
+	source := m.builder
+	m.editor = &confirmEditor{
+		heading: fmt.Sprintf("Use this status line in all %d configs?", len(configs)),
+		detail:  "Each of these files gets the status line installed with its own copy of this layout. Nothing is written until you save with ctrl+s.",
+		files:   m.configPaths(configs),
+		apply: func(m *Model) {
+			for _, config := range configs {
+				target := m.builderFor(config)
+				target.adopt(source)
+				if err := target.stageInstall(m.store, config); err != nil {
+					m.complain("%v", err)
+					return
+				}
+			}
+			m.say("Status line staged for %d configs. Press ctrl+s to save.", len(configs))
+		},
+	}
+}
+
+func (m *Model) builderFor(scope settings.Scope) *builder {
+	options, fileScope := m.statusLine, settings.Scope("")
+	if scope.IsFile() {
+		fileScope = scope
+		options.ConfigPath = statusline.NamedConfigPath(m.statusLine.ConfigPath, m.store.File(scope).Path)
+		options.CapturePath = statusline.CapturePathFor(m.statusLine.ConfigPath, m.statusLine.CapturePath, options.ConfigPath)
+	}
+	if existing, found := m.builders[options.ConfigPath]; found {
+		return existing
+	}
+	built := newBuilder(options, m.store, fileScope)
+	m.builders[options.ConfigPath] = built
+	return built
+}
+
+func (m *Model) unsavedBuilders() []*builder {
+	var unsaved []*builder
+	for _, built := range m.builders {
+		if built.dirty {
+			unsaved = append(unsaved, built)
+		}
+	}
+	slices.SortFunc(unsaved, func(left, right *builder) int {
+		return strings.Compare(left.options.ConfigPath, right.options.ConfigPath)
+	})
+	return unsaved
 }
 
 func (m *Model) valueInEffect(path []string) (any, settings.Scope, bool) {
@@ -492,6 +616,8 @@ func (m *Model) valueInEffect(path []string) (any, settings.Scope, bool) {
 
 func (m *Model) switchScope(scope settings.Scope) {
 	m.scope = scope
+	m.builder = m.builderFor(scope)
+	m.builder.loadPayload()
 	m.rebuildRows()
 	file := m.store.File(scope)
 	switch {
@@ -551,12 +677,12 @@ func (m *Model) save() bool {
 		m.complain("Save failed: %v", err)
 		return false
 	}
-	if m.builder.dirty {
-		if err := m.builder.saveLayout(); err != nil {
+	for _, unsaved := range m.unsavedBuilders() {
+		if err := unsaved.saveLayout(); err != nil {
 			m.complain("Saving the status line layout failed: %v", err)
 			return false
 		}
-		written = append(written, m.builder.options.ConfigPath)
+		written = append(written, unsaved.options.ConfigPath)
 	}
 	m.rebuildRows()
 	if len(written) == 0 {
@@ -636,16 +762,22 @@ func (m *Model) handleRowKey(name string) tea.Cmd {
 		if m.currentSection().kind == sectionEnvironment && m.filter == "" {
 			m.addEnvironmentVariable()
 		}
+	case "A":
+		m.offerSettingForAllConfigs()
 	}
 	m.clampRowIndex()
 	return nil
 }
 
 func (m *Model) whyNotEditable(current row) string {
-	if m.scope == settings.ScopeManaged {
+	return m.whyNotEditableIn(m.scope, current)
+}
+
+func (m *Model) whyNotEditableIn(target settings.Scope, current row) string {
+	if target == settings.ScopeManaged {
 		return "Managed settings are read-only here; your organization deploys them."
 	}
-	if current.setting != nil && !m.scope.IsFile() {
+	if current.setting != nil && !target.IsFile() {
 		setting := current.setting
 		if setting.IsGlobalConfig() {
 			return current.label + " lives in ~/.claude.json, which Claude Code writes itself; change it with /config inside Claude Code."
@@ -656,7 +788,7 @@ func (m *Model) whyNotEditable(current row) string {
 		}
 		permitted := false
 		for _, scope := range allowed {
-			if scope == string(m.scope) {
+			if scope == string(target) {
 				permitted = true
 			}
 		}
@@ -664,7 +796,7 @@ func (m *Model) whyNotEditable(current row) string {
 			return fmt.Sprintf("%s is only read from %s settings (scope: %s). Switch scope with 1-3.", current.label, strings.Join(allowed, " or "), setting.Scope)
 		}
 	}
-	if err := m.store.CanEdit(m.scope); err != nil {
+	if err := m.store.CanEdit(target); err != nil {
 		return err.Error()
 	}
 	return ""
