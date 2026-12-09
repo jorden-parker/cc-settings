@@ -113,7 +113,9 @@ A key that Claude Code only reads from certain files (for example, a managed-onl
 | `e` | edit it as raw JSON |
 | `x` | unset it in the active scope |
 | `u` | revert the unsaved change on it |
-| `/` | search every setting and environment variable |
+| `/` | search every setting and environment variable by name, description or topic; names that match come first |
+| `/` in a picker or list editor | narrow the options or entries; `esc` clears the search |
+| `ctrl+f` in the JSON editor | find text; `ctrl+f` then `enter` jumps to the next match |
 | `ctrl+s` | save |
 | `r` | reload from disk |
 | `U` | refresh the settings catalog |
@@ -138,11 +140,40 @@ The status line is rendered by this same binary: installing sets `statusLine.com
 
 The builder says which source it is using:
 
-1. **Live data**: the last payload Claude Code sent to `cc-settings statusline`. It is saved to `~/.cache/cc-settings/last-payload.json` on each run, and the preview refreshes every two seconds, so it follows a running session.
+1. **Live data**: the last payload Claude Code sent to `cc-settings statusline`. It is saved to `~/.cache/cc-settings/last-payload.json` on each run, and the preview refreshes every two seconds, so it follows a running session. If the status line is no longer installed, the builder still previews with that payload but says it no longer updates.
 2. **Partial data**: before the status line has ever run, the builder rebuilds what it can from your newest session transcript: model, directory, session and token counts. Cost, rate limits and percentages are not in a transcript, so those segments stay hidden instead of showing invented numbers.
 3. **Example values**: only when neither exists, and labelled as not your data.
 
-Segments follow the documented payload, including its gaps. A segment whose data is absent or `null` renders nothing, exactly as it will in Claude Code. For example, the 5-hour limit appears only for claude.ai subscribers after the first response, and the context percentage is `null` at the start of a session. Segments without data right now are dimmed in the layout.
+Segments follow the documented payload, including its gaps. A segment whose data is absent renders nothing, exactly as it will in Claude Code. For example, the 5-hour limit appears only for claude.ai subscribers after the first response. Segments without data right now are dimmed in the layout. Select one and the builder says which data it is waiting for and shows what it looks like with example data.
+
+Before a session's first response, Claude Code sends `context_window.used_percentage` as `null`. The Context segment then shows 0%, worked out from the token count and the window size, and the builder notes that the session has had no response yet.
+
+### Segments
+
+Every field in the documented [status line data](https://code.claude.com/docs/en/statusline#available-data) can be shown. A test changes each field in turn and fails if no segment changes with it.
+
+| Segment | Shows |
+| :- | :- |
+| Model | display name or ID |
+| Directory | current folder, full path, or project folder |
+| Git branch | branch, optionally with staged, modified and untracked counts (from `git status`, not from Claude Code) |
+| Repository | `owner/name`, name, or `host/owner/name` |
+| Context window | bar, percent used, percent left, percent of the full window, or tokens / window size |
+| Token counts | input and output in context, or the last request split into new, cache-written and cache-read tokens |
+| Over 200k tokens | a marker while `exceeds_200k_tokens` is true |
+| Session cost, Duration, Lines changed | the `cost` fields |
+| 5-hour limit, 7-day limit | percent used, with the time until reset or a bar |
+| Spend limit | percent, dollars used / limit, time until reset, or period |
+| Prompt cache | warm, cold or off; hit ratio; lifetime; time until it goes cold |
+| Prompt cache counts | requests, misses, expected rebuilds, tokens written, tokens re-cached by misses, tokens to re-cache if cold |
+| Last cache miss | time since the last miss, its cause with detail, or misses per cause |
+| Effort level, Thinking, Fast mode | the session's model settings |
+| Session, Prompt ID, Transcript file | session name or ID, prompt ID, transcript file name or path |
+| Claude Code version, Output style, Vim mode, Agent | as named |
+| Pull request | number and review state, linked to its URL; `!` marks a GitLab merge request |
+| Worktree | worktree session name, branch, path, original branch or directory, or the linked git worktree name |
+| Added directories | count or folder names |
+| Clock, Custom text | local time; text you type |
 
 Two details worth knowing:
 
@@ -157,9 +188,11 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | :- | :- |
 | `←` `→`, `↑` `↓` | select a segment, select a line |
 | `a`, `d` | add a segment after the selection, delete the selection |
+| `/` | search the segments you can add, by name or by data field such as `added_dirs` |
 | `shift+←` `shift+→` | move the segment |
 | `n` | add a line |
-| `s`, `c`, `B`, `p` | cycle style, cycle colour, toggle bold, edit prefix |
+| `enter` | choose a style from a list that shows each style's current value |
+| `s`, `c`, `B`, `p` | next style, cycle colour, toggle bold, edit prefix |
 | `S` | cycle the separator |
 | `D` | switch the preview data source |
 | `+` `-`, `R` | padding, refresh interval |
