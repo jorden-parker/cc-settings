@@ -39,7 +39,7 @@ After asking for confirmation (`--yes` skips the question), this removes:
 - the cache in `~/.cache/cc-settings`
 - a `statusLine` setting that runs `cc-settings statusline`, in your user settings and in the current project's settings, so Claude Code is not left calling a missing command. A status line that runs another program is left alone.
 
-Your status line layout in `~/.config/cc-settings` is kept unless you pass `--purge`.
+Your status line layouts in `~/.config/cc-settings` are kept unless you pass `--purge`. Uninstall does not know which files you edited with `--file`: before uninstalling, open each one and unset its `statusLine` (`x`), or that tool is left calling a missing command.
 
 ### Shell completions
 
@@ -60,7 +60,7 @@ Pressing Tab right after `cc-settings ` lists the flags (`--file`, `--project`) 
 ```sh
 cc-settings                    # edit settings for the current directory's project
 cc-settings --project ~/code/app
-cc-settings --file path.json   # also edit a settings file kept anywhere else
+cc-settings --file path.json   # edit only that settings file, wherever it is kept
 cc-settings update             # upgrade cc-settings and refresh the list of known settings
 cc-settings uninstall          # remove cc-settings and everything it set up
 cc-settings completion fish    # print a completion script (bash, zsh or fish)
@@ -78,19 +78,28 @@ cc-settings help               # every command and flag
 
 ### Any other settings file
 
-Some tools keep their own Claude Code settings file and pass it to `claude --settings`, so it is not one of the four files above. Name it with `--file` and it opens as tab `5`, next to User, Project, Local and Managed:
+Some tools keep their own Claude Code settings file and pass it to `claude --settings`, so it is not one of the four files above. Name it with `--file` and the editor works on that file alone:
 
 ```sh
 cc-settings --file ~/src/loco/claude-code/settings.json
 cc-settings --file ~/src/loco/claude-code/settings.json --file ~/other/settings.json
 ```
 
-- The editor starts on the first file you name. Repeat `--file` for up to five files; they become tabs `5` to `9`.
+A `--file` session cannot change Claude Code's own configuration, and a plain `cc-settings` session cannot change a named file:
+
+- Only the named files are shown, as tabs `1` to `9`. The User, Project, Local and Managed tabs are hidden.
+- Every change is saved to the file whose tab you are on: setting values, environment variables and the status line install.
+- Each named file has its own status line layout and its own preview data, kept apart from Claude Code's and from each other (see [Status line builder](#status-line-builder)).
+- The tab shows only what is in that file. cc-settings cannot know how the tool loads it, so values from other settings files are not shown as inherited, and every key can be set, including keys Claude Code reads only from certain files.
+
+To make the same change everywhere on purpose, press `A`. On a setting it copies the selected value, and in the status line builder it installs the current layout, into your user settings and every named file. It lists the files first and does nothing unless you press `y`.
+
+Also:
+
 - Tab completion fills in the path in fish, zsh and bash.
 - A file that does not exist yet is created when you save. A file that is not a JSON object is refused before the editor opens.
-- The tab shows only what is in that file. cc-settings cannot know how the tool loads it, so values from your other settings files are not shown as inherited, and every key can be set, including keys Claude Code reads only from certain files.
 - Any JSON object file opens. Keys that are not Claude Code settings are listed under "Unrecognized keys" and can be edited as JSON.
-- Naming one of the four standard files opens the editor on its usual tab.
+- A tool that passes its file with `claude --settings` still loads your user settings underneath it. A named file that has no status line of its own therefore shows Claude Code's; installing one in the named file replaces it for that tool.
 
 Keys that live in `~/.claude.json` (the "Global config" section) are shown read-only, because Claude Code writes that file itself. Change them with `/config` inside Claude Code.
 
@@ -111,7 +120,8 @@ A key that Claude Code only reads from certain files (for example, a managed-onl
 | Key | Action |
 | :- | :- |
 | `1` `2` `3` `4` | switch scope: User, Project, Local, Managed |
-| `5` to `9` | switch to a file opened with `--file` |
+| `1` to `9` in a `--file` session | switch between the named files |
+| `A` | apply the selected setting to all configs (user settings and every `--file` file); asks first |
 | `tab`, `enter`, `esc` | move between the section list and the settings |
 | `enter` | edit the selected setting |
 | `e` | edit it as raw JSON |
@@ -144,7 +154,7 @@ The status line is rendered by this same binary: installing sets `statusLine.com
 
 The builder says which source it is using:
 
-1. **Live data**: the last payload Claude Code sent to `cc-settings statusline`. It is saved to `~/.cache/cc-settings/last-payload.json` on each run, and the preview refreshes every two seconds, so it follows a running session. If the status line is no longer installed, the builder still previews with that payload but says it no longer updates.
+1. **Live data**: the last payload Claude Code sent to `cc-settings statusline`. It is saved to `~/.cache/cc-settings/last-payload.json` on each run, and the preview refreshes every two seconds, so it follows a running session. A status line installed in a `--file` file saves its payloads to a file of its own, so each tab previews with the data its own sessions sent. If the status line is no longer installed, the builder still previews with that payload but says it no longer updates.
 2. **Partial data**: before the status line has ever run, the builder rebuilds what it can from your newest session transcript: model, directory, session and token counts. Cost, rate limits and percentages are not in a transcript, so those segments stay hidden instead of showing invented numbers.
 3. **Example values**: only when neither exists, and labelled as not your data.
 
@@ -201,8 +211,9 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `D` | switch the preview data source |
 | `+` `-`, `R` | padding, refresh interval |
 | `i` | stage the install in the active scope, or in the active `--file` tab; `ctrl+s` saves it |
+| `A` | use this status line in all configs (user settings and every `--file` file); asks first |
 
-The layout is stored in `~/.config/cc-settings/statusline.json` (`XDG_CONFIG_HOME` is honoured).
+Claude Code's own layout is stored in `~/.config/cc-settings/statusline.json` (`XDG_CONFIG_HOME` is honoured). A file opened with `--file` gets its own layout in `~/.config/cc-settings/statuslines/`, and the command installed in that file names it: `cc-settings statusline --config <layout>`. Changing one layout never changes another.
 
 ## Keeping the settings list current
 
