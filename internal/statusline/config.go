@@ -6,7 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
+
+	"github.com/jorden-parker/cc-settings/internal/appdir"
 )
 
 type Segment struct {
@@ -41,28 +42,12 @@ func DefaultConfig() Config {
 	}
 }
 
-func applicationDirectory(environmentVariable, unixFallback string) string {
-	if configured := os.Getenv(environmentVariable); configured != "" {
-		return filepath.Join(configured, "cc-settings")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return filepath.Join(os.TempDir(), "cc-settings")
-	}
-	if runtime.GOOS == "windows" {
-		if base, err := os.UserConfigDir(); err == nil {
-			return filepath.Join(base, "cc-settings")
-		}
-	}
-	return filepath.Join(home, unixFallback, "cc-settings")
-}
-
 func DefaultConfigPath() string {
-	return filepath.Join(applicationDirectory("XDG_CONFIG_HOME", ".config"), "statusline.json")
+	return filepath.Join(appdir.Config(), "statusline.json")
 }
 
 func DefaultCapturePath() string {
-	return filepath.Join(applicationDirectory("XDG_CACHE_HOME", ".cache"), "last-payload.json")
+	return filepath.Join(appdir.Cache(), "last-payload.json")
 }
 
 func LoadConfig(path string) (Config, bool, error) {

@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jorden-parker/cc-settings/internal/appdir"
 )
 
 type Kind string
@@ -206,11 +208,7 @@ func Embedded() Catalog {
 }
 
 func CachePath() string {
-	cacheDirectory, err := os.UserCacheDir()
-	if err != nil {
-		cacheDirectory = os.TempDir()
-	}
-	return filepath.Join(cacheDirectory, "cc-settings", "catalog.json")
+	return filepath.Join(appdir.Cache(), "catalog.json")
 }
 
 func Load() Catalog {
