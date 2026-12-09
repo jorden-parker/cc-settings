@@ -36,6 +36,7 @@ type builder struct {
 	payload         statusline.Payload
 	source          string
 	sourceLabel     string
+	sourceIsLive    bool
 	preferredSource string
 	padding         int
 	refreshInterval int
@@ -83,13 +84,13 @@ func describeAge(age time.Duration) string {
 	case age < 5*time.Second:
 		return "just now"
 	case age < time.Minute:
-		return fmt.Sprintf("%d seconds ago", int(age.Seconds()))
+		return countLabel(int(age.Seconds()), "second", "seconds") + " ago"
 	case age < time.Hour:
-		return fmt.Sprintf("%d minutes ago", int(age.Minutes()))
+		return countLabel(int(age.Minutes()), "minute", "minutes") + " ago"
 	case age < 48*time.Hour:
-		return fmt.Sprintf("%d hours ago", int(age.Hours()))
+		return countLabel(int(age.Hours()), "hour", "hours") + " ago"
 	}
-	return fmt.Sprintf("%d days ago", int(age.Hours()/24))
+	return countLabel(int(age.Hours()/24), "day", "days") + " ago"
 }
 
 func shortSession(identifier string) string {
@@ -108,7 +109,20 @@ func (b *builder) loadSource(name string) bool {
 			return false
 		}
 		b.payload = payload
-		b.sourceLabel = fmt.Sprintf("live data: the payload Claude Code sent %s (session %s). Updates while Claude Code runs.", describeAge(now.Sub(capturedAt)), shortSession(payload.SessionID))
+		sent := fmt.Sprintf("the payload Claude Code sent %s (session %s).", describeAge(now.Sub(capturedAt)), shortSession(payload.SessionID))
+		installed, saved := b.installState()
+		b.sourceIsLive = installed && saved
+		switch {
+		case b.sourceIsLive:
+			b.sourceLabel = "live data: " + sent + " Updates while Claude Code runs."
+		case installed:
+			b.sourceLabel = "last captured data: " + sent + " It updates again once you save the staged install with ctrl+s."
+		default:
+			b.sourceLabel = "last captured data: " + sent + " It no longer updates, because this status line is not installed: press i, then ctrl+s."
+		}
+		if payload.BeforeFirstResponse() {
+			b.sourceLabel += " That session has had no response yet, so context reads 0% and the cost, limit and cache segments fill in after the first reply."
+		}
 	case sourceTranscript:
 		path := statusline.NewestTranscript(b.options.ProjectsDirectory)
 		if path == "" {
@@ -125,7 +139,21 @@ func (b *builder) loadSource(name string) bool {
 		b.sourceLabel = "example values, not your data. Install the status line and use Claude Code once to preview with real data."
 	}
 	b.source = name
+	if name != sourceCaptured {
+		b.sourceIsLive = false
+	}
 	return true
+}
+
+func (b *builder) ownsCommand(command string) bool {
+	return strings.Contains(command, filepath.Base(b.options.BinaryPath)+" statusline") || strings.Contains(command, b.options.BinaryPath)
+}
+
+func (b *builder) installState() (installed, saved bool) {
+	value, scope, found := b.store.Effective([]string{"statusLine", "command"})
+	command, _ := value.(string)
+	installed = found && b.ownsCommand(command)
+	return installed, installed && !b.store.IsModified(scope, []string{"statusLine"})
 }
 
 func (b *builder) transcriptPayload(path string) (statusline.Payload, error) {
@@ -165,6 +193,19 @@ func (b *builder) cycleSource() {
 	b.loadPayload()
 }
 
+func exampleGit(string) (statusline.GitStatus, bool) {
+	return statusline.GitStatus{Branch: "main", Staged: 1, Modified: 2}, true
+}
+
+func (b *builder) renderedWithExampleData(segment statusline.Segment) string {
+	now := b.options.Now()
+	return statusline.RenderSegment(segment, statusline.ExamplePayload(now), statusline.Environment{Now: now, Home: "/home/you", Git: exampleGit})
+}
+
+func (b *builder) renderedNow(segment statusline.Segment) string {
+	return statusline.RenderSegment(segment, b.payload, b.environment(0))
+}
+
 func (b *builder) environment(maxWidth int) statusline.Environment {
 	return statusline.Environment{
 		Now:      b.options.Now(),
@@ -172,7 +213,7 @@ func (b *builder) environment(maxWidth int) statusline.Environment {
 		MaxWidth: maxWidth,
 		Git: func(directory string) (statusline.GitStatus, bool) {
 			if b.source == sourceExample {
-				return statusline.GitStatus{Branch: "main", Staged: 1, Modified: 2}, true
+				return exampleGit(directory)
 			}
 			if cached, known := b.gitResults[directory]; known {
 				return cached.status, cached.found
@@ -284,18 +325,22 @@ func (b *builder) cycleColor() {
 	b.dirty = true
 }
 
-func (b *builder) kindPicker() editor {
+func (b *builder) valueNowDescription(segment statusline.Segment) string {
+	current := statusline.StripControlSequences(b.renderedNow(segment))
+	if current == "" {
+		return "no data right now"
+	}
+	return "now: " + current
+}
+
+func (b *builder) kindPicker(startSearching bool) editor {
 	kinds := statusline.Kinds()
 	options := make([]pickerOption, len(kinds))
 	for index, kind := range kinds {
-		current := statusline.StripControlSequences(statusline.RenderSegment(statusline.Segment{Kind: kind.Name, Text: "your text"}, b.payload, b.environment(0)))
-		description := "no data right now"
-		if current != "" {
-			description = "now: " + current
-		}
+		description := b.valueNowDescription(statusline.Segment{Kind: kind.Name, Text: "your text"})
 		options[index] = pickerOption{label: kind.Title, description: description + " · " + kind.Source}
 	}
-	return &pickerEditor{heading: "Add a segment", options: options, choose: func(m *Model, index int) editor {
+	picker := &pickerEditor{heading: "Add a segment", options: options, choose: func(m *Model, index int) editor {
 		segment := statusline.Segment{Kind: kinds[index].Name}
 		if kinds[index].AutoColor {
 			segment.Color = "auto"
@@ -303,6 +348,41 @@ func (b *builder) kindPicker() editor {
 		b.insert(segment)
 		if segment.Kind == "text" {
 			return b.textInput("Text to show", func(target *statusline.Segment, text string) { target.Text = text })
+		}
+		return nil
+	}}
+	picker.search.typing = startSearching
+	return picker
+}
+
+func (b *builder) stylePicker(m *Model) editor {
+	segment := b.selected()
+	if segment == nil {
+		return nil
+	}
+	kind, known := statusline.KindNamed(segment.Kind)
+	if !known {
+		m.complain("This version does not know the %q segment, so it has no styles to offer.", segment.Kind)
+		return nil
+	}
+	if len(kind.Styles) < 2 {
+		m.say("%s has a single style.", kind.Title)
+		return nil
+	}
+	options := make([]pickerOption, len(kind.Styles))
+	chosen := 0
+	for index, style := range kind.Styles {
+		styled := *segment
+		styled.Style = style.Name
+		options[index] = pickerOption{label: style.Title, description: b.valueNowDescription(styled)}
+		if style.Name == segment.Style {
+			chosen = index
+		}
+	}
+	return &pickerEditor{heading: "Style of " + kind.Title, options: options, cursor: chosen, choose: func(m *Model, index int) editor {
+		if target := b.selected(); target != nil {
+			target.Style = kind.Styles[index].Name
+			b.dirty = true
 		}
 		return nil
 	}}
@@ -339,7 +419,7 @@ func (b *builder) handleKey(m *Model, name string) tea.Cmd {
 	case "down", "j":
 		b.line++
 	case "a":
-		m.editor = b.kindPicker()
+		m.editor = b.kindPicker(false)
 	case "d", "x", "delete", "backspace":
 		b.removeSelected()
 	case "H", "shift+left":
@@ -360,7 +440,7 @@ func (b *builder) handleKey(m *Model, name string) tea.Cmd {
 		if segment := b.selected(); segment != nil && segment.Kind == "text" {
 			m.editor = b.textInput("Text to show", func(target *statusline.Segment, text string) { target.Text = text })
 		} else {
-			b.cycleStyle()
+			m.editor = b.stylePicker(m)
 		}
 	case "c":
 		b.cycleColor()
@@ -474,7 +554,7 @@ func (b *builder) installStatus(m *Model) string {
 	switch {
 	case !found:
 		return "not installed. Press i to stage it for " + m.scope.Name() + "."
-	case strings.Contains(command, filepath.Base(b.options.BinaryPath)+" statusline") || strings.Contains(command, b.options.BinaryPath):
+	case b.ownsCommand(command):
 		state := "installed in " + scope.Name()
 		if m.store.IsModified(scope, []string{"statusLine"}) {
 			state += " (staged, not saved yet)"
@@ -492,9 +572,9 @@ func (b *builder) view(m *Model, width, height int) string {
 	rendered := statusline.Render(b.config, b.payload, b.environment(previewWidth))
 	lines := []string{styleHeading.Render("Status line builder")}
 	for _, labelLine := range strings.Split(wrap(b.sourceLabel, width), "\n") {
-		labelStyle := styleGood
-		if b.source != sourceCaptured {
-			labelStyle = styleWarn
+		labelStyle := styleWarn
+		if b.sourceIsLive {
+			labelStyle = styleGood
 		}
 		lines = append(lines, labelStyle.Render(labelLine))
 	}
@@ -528,8 +608,8 @@ func (b *builder) view(m *Model, width, height int) string {
 		lines = append(lines, styleDim.Render(statusLineText))
 	}
 	keys := []string{
-		"←→ segment · ↑↓ line · a add · d delete · shift+←→ move · n new line",
-		"s style · c colour · B bold · p prefix · S separator · D data source · i install",
+		"←→ segment · ↑↓ line · a add · / search segments · d delete · shift+←→ move · n new line",
+		"enter choose style · s next style · c colour · B bold · p prefix · S separator · D data source · i install",
 	}
 	if len(lines)+len(keys)+1 <= height {
 		lines = append(lines, "")
@@ -569,7 +649,7 @@ func (b *builder) layoutLines(lineIndex int, line []statusline.Segment, width in
 			current += styleChipSelected.Render(chip) + " "
 		case lineIndex == b.line && segmentIndex == b.segment:
 			current += styleAccent.Render(chip) + " "
-		case statusline.RenderSegment(segment, b.payload, b.environment(0)) == "":
+		case b.renderedNow(segment) == "":
 			current += styleDim.Render(chip) + " "
 		default:
 			current += chip + " "
@@ -603,14 +683,22 @@ func (b *builder) selectionLines(width int) []string {
 		styleHeading.Render("Selected segment") + "  " + styleAccent.Render(kind.Title),
 		truncate(fmt.Sprintf("  style: %s · colour: %s · bold: %s · prefix: %q", styleTitle, color, bold, segment.Prefix), width),
 	}
-	for _, sourceLine := range strings.Split(wrap("  data: "+kind.Source, width), "\n") {
+	for _, sourceLine := range wrapIndented("  data: ", kind.Source, width) {
 		lines = append(lines, styleDim.Render(sourceLine))
 	}
-	now := statusline.RenderSegment(*segment, b.payload, b.environment(0))
-	if now == "" {
-		lines = append(lines, styleWarn.Render(truncate("  now:  no data in this payload, so this segment is hidden", width)))
-	} else {
-		lines = append(lines, "  now:  "+now)
+	now := b.renderedNow(*segment)
+	if now != "" {
+		return append(lines, "  now:  "+now)
+	}
+	reason := kind.Absent
+	if reason == "" {
+		reason = "This data source has no value for it."
+	}
+	for _, reasonLine := range wrapIndented("  now:  ", "hidden. "+reason, width) {
+		lines = append(lines, styleWarn.Render(reasonLine))
+	}
+	if sample := b.renderedWithExampleData(*segment); sample != "" {
+		lines = append(lines, styleDim.Render("  with example data: ")+sample)
 	}
 	return lines
 }

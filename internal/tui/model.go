@@ -146,7 +146,7 @@ func (m *Model) currentSection() section {
 }
 
 func (m *Model) showingBuilder() bool {
-	return m.filter == "" && m.currentSection().kind == sectionBuilder
+	return m.filter == "" && !m.typingFilter && m.currentSection().kind == sectionBuilder
 }
 
 func settingRow(setting catalog.Setting) row {
@@ -206,20 +206,50 @@ func (m *Model) rowsForSection(current section) []row {
 }
 
 func (m *Model) searchRows() []row {
+	var candidates []row
+	topics := map[string]string{}
+	for _, setting := range m.catalog.Settings {
+		candidates = append(candidates, settingRow(setting))
+		topics[setting.Key] = setting.Topic
+	}
+	candidates = append(candidates, m.environmentRows()...)
+	candidates = append(candidates, m.rowsForSection(section{kind: sectionUnrecognized})...)
+	const (
+		exactName = iota
+		namePrefix
+		nameContains
+		elsewhere
+		rankCount
+	)
 	needle := strings.ToLower(m.filter)
-	matches := func(candidate row) bool {
-		return strings.Contains(strings.ToLower(candidate.label), needle) || strings.Contains(strings.ToLower(candidate.summary), needle)
+	ranked := make([][]row, rankCount)
+	for _, candidate := range candidates {
+		description := ""
+		switch {
+		case candidate.setting != nil:
+			description = candidate.setting.Description
+		case candidate.envVar != nil:
+			description = candidate.envVar.Description
+		}
+		name := strings.ToLower(candidate.label)
+		rank := -1
+		switch {
+		case name == needle:
+			rank = exactName
+		case strings.HasPrefix(name, needle):
+			rank = namePrefix
+		case strings.Contains(name, needle):
+			rank = nameContains
+		case containsFold(needle, candidate.summary, description, topics[candidate.label]):
+			rank = elsewhere
+		}
+		if rank >= 0 {
+			ranked[rank] = append(ranked[rank], candidate)
+		}
 	}
 	var rows []row
-	for _, setting := range m.catalog.Settings {
-		if candidate := settingRow(setting); matches(candidate) {
-			rows = append(rows, candidate)
-		}
-	}
-	for _, candidate := range m.environmentRows() {
-		if matches(candidate) {
-			rows = append(rows, candidate)
-		}
+	for _, group := range ranked {
+		rows = append(rows, group...)
 	}
 	return rows
 }
@@ -369,8 +399,15 @@ func (m *Model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "/":
+		if m.focus == focusRows && m.showingBuilder() {
+			m.editor = m.builder.kindPicker(true)
+			return nil
+		}
 		m.typingFilter = true
+		m.filter = ""
+		m.rowIndex = 0
 		m.focus = focusRows
+		m.rebuildRows()
 		return nil
 	case "?":
 		m.editor = &helpEditor{catalogNote: m.catalogNote(), namedFiles: m.namedFileKeys()}
@@ -425,9 +462,7 @@ func (m *Model) handleFilterKey(key tea.KeyPressMsg) {
 		m.typingFilter = false
 		m.filter = ""
 	case "backspace":
-		if runes := []rune(m.filter); len(runes) > 0 {
-			m.filter = string(runes[:len(runes)-1])
-		}
+		m.filter = withoutLastRune(m.filter)
 	default:
 		if key.Text != "" {
 			m.filter += key.Text

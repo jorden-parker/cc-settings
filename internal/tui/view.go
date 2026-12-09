@@ -42,6 +42,19 @@ func wrap(text string, width int) string {
 	return ansi.Wrap(text, width, "")
 }
 
+func wrapIndented(firstLinePrefix, text string, width int) []string {
+	indent := strings.Repeat(" ", ansi.StringWidth(firstLinePrefix))
+	lines := strings.Split(wrap(text, width-len(indent)), "\n")
+	for index := range lines {
+		if index == 0 {
+			lines[index] = firstLinePrefix + lines[index]
+		} else {
+			lines[index] = indent + lines[index]
+		}
+	}
+	return lines
+}
+
 func padRight(text string, width int) string {
 	missing := width - ansi.StringWidth(text)
 	if missing <= 0 {
@@ -169,11 +182,11 @@ func (m *Model) hintLine() string {
 	case m.editor != nil:
 		return m.editor.hints()
 	case m.typingFilter:
-		return "type to search · enter keep results · esc clear"
+		return "type to search names, descriptions and topics · enter keep results · esc clear"
 	case m.focus == focusSidebar:
 		return "↑↓ section · enter open · " + m.scopeKeyRange() + " scope · / search · b status line · ctrl+s save · ? help · q quit"
 	case m.showingBuilder():
-		return "a add · d delete · s style · c colour · i install · ctrl+s save · esc sections · ? help"
+		return "a add · / search segments · d delete · enter style · c colour · i install · ctrl+s save · ? help"
 	}
 	return "enter edit · e JSON · x unset · u revert · " + m.scopeKeyRange() + " scope · / search · ctrl+s save · ? help · q quit"
 }
@@ -318,8 +331,10 @@ func (m *Model) listLines(width, height int) []string {
 	if len(m.rows) == 0 {
 		empty := "Nothing here."
 		switch {
+		case m.typingFilter && m.filter == "":
+			empty = "Type to search every setting and environment variable."
 		case m.filter != "":
-			empty = "No setting or environment variable matches."
+			empty = "No setting or environment variable matches. Press esc to clear the search."
 		case m.currentSection().kind == sectionUnrecognized:
 			empty = "Every top-level key in this file is a known setting."
 		}

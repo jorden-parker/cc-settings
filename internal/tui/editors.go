@@ -32,43 +32,106 @@ type pickerEditor struct {
 	heading string
 	options []pickerOption
 	cursor  int
+	search  listSearch
 	choose  func(m *Model, index int) editor
 }
 
+func (p *pickerEditor) shownOptions() []int {
+	return visibleIndices(len(p.options), &p.search, func(index int) []string {
+		return []string{p.options[index].label, p.options[index].description}
+	})
+}
+
+func (p *pickerEditor) clearSearch() {
+	shown := p.shownOptions()
+	highlighted := 0
+	if p.cursor < len(shown) {
+		highlighted = shown[p.cursor]
+	}
+	p.search.clear()
+	p.cursor = highlighted
+}
+
+func (p *pickerEditor) chooseShown(m *Model, shown []int) (editor, tea.Cmd) {
+	if p.cursor >= len(shown) {
+		return p, nil
+	}
+	return p.choose(m, shown[p.cursor]), nil
+}
+
 func (p *pickerEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
+	if pasted, isPaste := msg.(tea.PasteMsg); isPaste && p.search.typing {
+		p.search.term += pasted.Content
+		p.cursor = 0
+		return p, nil
+	}
 	key, isKey := msg.(tea.KeyPressMsg)
 	if !isKey {
+		return p, nil
+	}
+	shown := p.shownOptions()
+	if p.search.typing {
+		switch key.String() {
+		case "enter":
+			return p.chooseShown(m, shown)
+		case "esc":
+			p.clearSearch()
+		case "up":
+			p.cursor = max(0, p.cursor-1)
+		case "down":
+			p.cursor = max(0, min(len(shown)-1, p.cursor+1))
+		default:
+			if p.search.typeKey(key) {
+				p.cursor = 0
+			}
+		}
 		return p, nil
 	}
 	switch key.String() {
 	case "up", "k":
 		p.cursor = max(0, p.cursor-1)
 	case "down", "j":
-		p.cursor = min(len(p.options)-1, p.cursor+1)
+		p.cursor = max(0, min(len(shown)-1, p.cursor+1))
 	case "home", "g":
 		p.cursor = 0
 	case "end", "G":
-		p.cursor = len(p.options) - 1
+		p.cursor = max(0, len(shown)-1)
+	case "/":
+		p.search.typing = true
 	case "enter", "space":
-		return p.choose(m, p.cursor), nil
+		return p.chooseShown(m, shown)
 	case "esc", "q":
+		if p.search.active() {
+			p.clearSearch()
+			return p, nil
+		}
 		return nil, nil
 	}
 	return p, nil
 }
 
 func (p *pickerEditor) hints() string {
-	return "↑↓ move · enter choose · esc cancel"
+	if p.search.typing {
+		return "type to search · ↑↓ move · enter choose · esc clear the search"
+	}
+	return "↑↓ move · enter choose · / search · esc cancel"
 }
 
 func (p *pickerEditor) view(width, height int) string {
+	shown := p.shownOptions()
 	lines := []string{styleHeading.Render(p.heading), ""}
+	if p.search.active() {
+		lines[1] = p.search.line(len(shown))
+	}
+	if len(shown) == 0 {
+		lines = append(lines, styleDim.Render("  No match. Press esc to clear the search."))
+	}
 	visible := max(1, height-len(lines))
-	first := windowStart(p.cursor, len(p.options), visible)
-	for index := first; index < len(p.options) && index < first+visible; index++ {
-		option := p.options[index]
+	first := windowStart(p.cursor, len(shown), visible)
+	for position := first; position < len(shown) && position < first+visible; position++ {
+		option := p.options[shown[position]]
 		marker, labelStyle := "  ", styleNormal
-		if index == p.cursor {
+		if position == p.cursor {
 			marker, labelStyle = styleAccent.Render("▸ "), styleSelected
 		}
 		line := marker + labelStyle.Render(option.label)
@@ -146,7 +209,29 @@ type listEditor struct {
 	heading string
 	items   []string
 	cursor  int
+	search  listSearch
+	note    string
 	apply   func(m *Model, items []string)
+}
+
+func (l *listEditor) shownItems() []int {
+	return visibleIndices(len(l.items), &l.search, func(index int) []string {
+		return []string{l.items[index]}
+	})
+}
+
+func (l *listEditor) clearSearch() {
+	shown := l.shownItems()
+	highlighted := 0
+	if l.cursor < len(shown) {
+		highlighted = shown[l.cursor]
+	}
+	l.search.clear()
+	l.cursor = highlighted
+}
+
+func (l *listEditor) clampCursor() {
+	l.cursor = max(0, min(l.cursor, len(l.shownItems())-1))
 }
 
 func (l *listEditor) editItem(heading, initial string, index int) editor {
@@ -156,10 +241,12 @@ func (l *listEditor) editItem(heading, initial string, index int) editor {
 		}
 		if index == len(l.items) {
 			l.items = append(l.items, text)
+			l.search.clear()
+			l.cursor = index
 		} else {
 			l.items[index] = text
+			l.clampCursor()
 		}
-		l.cursor = index
 		l.apply(m, l.items)
 		return l, nil
 	})
@@ -168,26 +255,56 @@ func (l *listEditor) editItem(heading, initial string, index int) editor {
 }
 
 func (l *listEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
+	if pasted, isPaste := msg.(tea.PasteMsg); isPaste && l.search.typing {
+		l.search.term += pasted.Content
+		l.cursor = 0
+		return l, nil
+	}
 	key, isKey := msg.(tea.KeyPressMsg)
 	if !isKey {
+		return l, nil
+	}
+	l.note = ""
+	shown := l.shownItems()
+	if l.search.typing {
+		switch key.String() {
+		case "enter":
+			l.search.typing = false
+		case "esc":
+			l.clearSearch()
+		case "up":
+			l.cursor = max(0, l.cursor-1)
+		case "down":
+			l.cursor = max(0, min(len(shown)-1, l.cursor+1))
+		default:
+			if l.search.typeKey(key) {
+				l.cursor = 0
+			}
+		}
 		return l, nil
 	}
 	switch key.String() {
 	case "up", "k":
 		l.cursor = max(0, l.cursor-1)
 	case "down", "j":
-		l.cursor = min(len(l.items)-1, l.cursor+1)
+		l.cursor = max(0, min(len(shown)-1, l.cursor+1))
+	case "/":
+		l.clearSearch()
+		l.search.typing = true
 	case "a":
 		return l.editItem("Add an entry to "+l.heading, "", len(l.items)), nil
 	case "enter", "e":
 		if len(l.items) == 0 {
 			return l.editItem("Add an entry to "+l.heading, "", 0), nil
 		}
-		return l.editItem("Edit entry of "+l.heading, l.items[l.cursor], l.cursor), nil
+		if l.cursor < len(shown) {
+			return l.editItem("Edit entry of "+l.heading, l.items[shown[l.cursor]], shown[l.cursor]), nil
+		}
 	case "d", "x", "delete", "backspace":
-		if len(l.items) > 0 {
-			l.items = append(l.items[:l.cursor], l.items[l.cursor+1:]...)
-			l.cursor = max(0, min(l.cursor, len(l.items)-1))
+		if l.cursor < len(shown) {
+			removed := shown[l.cursor]
+			l.items = append(l.items[:removed], l.items[removed+1:]...)
+			l.clampCursor()
 			l.apply(m, l.items)
 		}
 	case "K", "shift+up":
@@ -195,12 +312,20 @@ func (l *listEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
 	case "J", "shift+down":
 		l.swap(m, l.cursor+1)
 	case "esc", "q":
+		if l.search.active() {
+			l.clearSearch()
+			return l, nil
+		}
 		return nil, nil
 	}
 	return l, nil
 }
 
 func (l *listEditor) swap(m *Model, target int) {
+	if l.search.active() {
+		l.note = "Clear the search with esc before reordering entries."
+		return
+	}
 	if target < 0 || target >= len(l.items) {
 		return
 	}
@@ -210,22 +335,39 @@ func (l *listEditor) swap(m *Model, target int) {
 }
 
 func (l *listEditor) hints() string {
-	return "a add · enter edit · d delete · J/K reorder · esc done"
+	if l.search.typing {
+		return "type to search · ↑↓ move · enter keep results · esc clear the search"
+	}
+	return "a add · enter edit · d delete · J/K reorder · / search · esc done"
 }
 
 func (l *listEditor) view(width, height int) string {
+	shown := l.shownItems()
 	lines := []string{styleHeading.Render(l.heading), ""}
-	if len(l.items) == 0 {
-		lines = append(lines, styleDim.Render("(empty list: press a to add an entry)"))
+	if l.search.active() {
+		lines[1] = l.search.line(len(shown))
 	}
-	visible := max(1, height-len(lines))
-	first := windowStart(l.cursor, len(l.items), visible)
-	for index := first; index < len(l.items) && index < first+visible; index++ {
+	switch {
+	case len(l.items) == 0:
+		lines = append(lines, styleDim.Render("(empty list: press a to add an entry)"))
+	case len(shown) == 0:
+		lines = append(lines, styleDim.Render("  No match. Press esc to clear the search."))
+	}
+	reserved := len(lines)
+	if l.note != "" {
+		reserved++
+	}
+	visible := max(1, height-reserved)
+	first := windowStart(l.cursor, len(shown), visible)
+	for position := first; position < len(shown) && position < first+visible; position++ {
 		marker, itemStyle := "  ", styleNormal
-		if index == l.cursor {
+		if position == l.cursor {
 			marker, itemStyle = styleAccent.Render("▸ "), styleSelected
 		}
-		lines = append(lines, marker+itemStyle.Render(l.items[index]))
+		lines = append(lines, marker+itemStyle.Render(l.items[shown[position]]))
+	}
+	if l.note != "" {
+		lines = append(lines, styleWarn.Render(l.note))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -236,10 +378,12 @@ type externalEditFinishedMsg struct {
 }
 
 type jsonEditor struct {
-	heading string
-	area    textarea.Model
-	problem string
-	apply   func(m *Model, value any) error
+	heading          string
+	area             textarea.Model
+	problem          string
+	find             listSearch
+	findReplacesTerm bool
+	apply            func(m *Model, value any) error
 }
 
 func newJSONEditor(heading, initial string, apply func(m *Model, value any) error) *jsonEditor {
@@ -255,11 +399,84 @@ func newJSONEditor(heading, initial string, apply func(m *Model, value any) erro
 	return &jsonEditor{heading: heading, area: area, apply: apply}
 }
 
+func (j *jsonEditor) typeFindTerm(text string) {
+	if j.findReplacesTerm {
+		j.find.term = ""
+		j.findReplacesTerm = false
+	}
+	j.find.term += text
+}
+
+func (j *jsonEditor) updateFind(msg tea.Msg) (handled bool) {
+	switch typed := msg.(type) {
+	case tea.PasteMsg:
+		j.typeFindTerm(typed.Content)
+		return true
+	case tea.KeyPressMsg:
+		switch typed.String() {
+		case "esc":
+			j.find.typing = false
+		case "enter", "ctrl+f":
+			j.find.typing = false
+			j.jumpToNextMatch()
+		case "backspace":
+			j.findReplacesTerm = false
+			j.find.term = withoutLastRune(j.find.term)
+		default:
+			if typed.Text != "" {
+				j.typeFindTerm(typed.Text)
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (j *jsonEditor) jumpToNextMatch() {
+	needle := []rune(strings.ToLower(j.find.term))
+	if len(needle) == 0 {
+		return
+	}
+	lines := strings.Split(j.area.Value(), "\n")
+	cursorLine, cursorColumn := j.area.Line(), j.area.Column()
+	for offset := 0; offset <= len(lines); offset++ {
+		lineNumber := (cursorLine + offset) % len(lines)
+		searchFrom := 0
+		if offset == 0 {
+			searchFrom = cursorColumn + 1
+		}
+		column := indexOfRunes([]rune(strings.ToLower(lines[lineNumber])), needle, searchFrom)
+		if column < 0 {
+			continue
+		}
+		j.moveCursorTo(lineNumber, column)
+		j.problem = ""
+		return
+	}
+	j.problem = fmt.Sprintf("No match for %q.", j.find.term)
+}
+
+func (j *jsonEditor) moveCursorTo(lineNumber, column int) {
+	j.area.MoveToBegin()
+	for attempts := j.area.Length() + j.area.LineCount(); j.area.Line() < lineNumber && attempts > 0; attempts-- {
+		j.area.CursorDown()
+	}
+	j.area.SetCursorColumn(column)
+}
+
 func (j *jsonEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
+	if j.find.typing && j.updateFind(msg) {
+		return j, nil
+	}
 	if key, isKey := msg.(tea.KeyPressMsg); isKey {
 		switch key.String() {
 		case "esc":
 			return nil, nil
+		case "ctrl+f":
+			j.find.typing = true
+			j.findReplacesTerm = true
+			j.problem = ""
+			return j, nil
 		case "ctrl+s":
 			value, err := jsondoc.Parse([]byte(j.area.Value()))
 			if err != nil {
@@ -319,12 +536,18 @@ func (j *jsonEditor) loadExternalEdit(result externalEditFinishedMsg) {
 }
 
 func (j *jsonEditor) hints() string {
-	return "ctrl+s apply · ctrl+e open in $EDITOR · esc cancel"
+	if j.find.typing {
+		return "type the text to find · enter next match · esc cancel"
+	}
+	return "ctrl+s apply · ctrl+f find · ctrl+e open in $EDITOR · esc cancel"
 }
 
 func (j *jsonEditor) view(width, height int) string {
 	footer := ""
-	if j.problem != "" {
+	switch {
+	case j.find.typing:
+		footer = truncate(styleAccent.Render("Find: "+j.find.term+"▏"), width)
+	case j.problem != "":
 		footer = styleError.Render(truncate(j.problem, width))
 	}
 	j.area.SetWidth(max(10, width))
@@ -362,7 +585,10 @@ func (h *helpEditor) view(width, height int) string {
 		{"e", "edit the selected setting as raw JSON"},
 		{"x", "unset the setting in the active scope"},
 		{"u", "revert the unsaved change on the selected setting"},
-		{"/", "search every setting and environment variable"},
+		{"/", "search settings and environment variables by name, description or topic"},
+		{"/ in a picker", "narrow its options; in a list editor, its entries"},
+		{"/ in builder", "search the segments you can add, by name or data field"},
+		{"ctrl+f", "find text in the JSON editor; ctrl+f then enter repeats"},
 		{"ctrl+s", "save all changes"},
 		{"r", "reload the files from disk"},
 		{"U", "refresh the settings catalog from the official docs"},

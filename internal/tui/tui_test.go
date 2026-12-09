@@ -21,7 +21,8 @@ func testCatalog() catalog.Catalog {
 		GeneratedAt: "2026-12-09T10:00:00Z",
 		Topics:      []string{"Model and responses", "Permission settings", "Enterprise and managed settings", "Global config settings"},
 		Settings: []catalog.Setting{
-			{Key: "model", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindString, Summary: "Choose the model"},
+			{Key: "model", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindString, Summary: "Choose the model",
+				Description: "Choose the model. Accepts an alias such as sonnet or haiku."},
 			{Key: "alwaysThinkingEnabled", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindBoolean, Summary: "Turn thinking off"},
 			{Key: "effortLevel", Topic: "Model and responses", Scope: "Any file", Kind: catalog.KindEnum, Summary: "Set the effort level",
 				Options: []catalog.Option{{Value: "low"}, {Value: "medium"}, {Value: "high"}}},
@@ -29,7 +30,9 @@ func testCatalog() catalog.Catalog {
 			{Key: "askUserQuestionTimeout", Topic: "Model and responses", Scope: "User or managed", Kind: catalog.KindEnum, Summary: "Auto-continue questions",
 				Options: []catalog.Option{{Value: "60s"}, {Value: "never"}}},
 			{Key: "permissions.allow", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindStringList, Summary: "Allow rules"},
+			{Key: "disableAllHooks", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindBoolean, Summary: "Turn every hook off"},
 			{Key: "hooks", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindJSON, Summary: "Run commands on events"},
+			{Key: "hooksTimeout", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindNumber, Summary: "Seconds a hook may run"},
 			{Key: "statusLine", Topic: "Permission settings", Scope: "Any file", Kind: catalog.KindJSON, Summary: "Show a custom status line"},
 			{Key: "claudeMd", Topic: "Enterprise and managed settings", Scope: "Managed", Kind: catalog.KindString, Summary: "Inject instructions"},
 			{Key: "autoConnectIde", Topic: "Global config settings", Scope: "Global config", Kind: catalog.KindBoolean, Summary: "Connect to the IDE"},
@@ -117,6 +120,7 @@ func keyNamed(name string) tea.KeyPressMsg {
 		"backspace":   {Code: tea.KeyBackspace},
 		"space":       {Code: tea.KeySpace, Text: " "},
 		"ctrl+s":      {Code: 's', Mod: tea.ModCtrl},
+		"ctrl+f":      {Code: 'f', Mod: tea.ModCtrl},
 		"shift+right": {Code: tea.KeyRight, Mod: tea.ModShift},
 	}
 	if known, found := special[name]; found {
@@ -519,6 +523,20 @@ func TestViewFitsTheTerminalInEveryState(t *testing.T) {
 		assertFits(t, f.model, size[0], size[1], "builder")
 		press(f.model, "a")
 		assertFits(t, f.model, size[0], size[1], "builder picker")
+		press(f.model, "/")
+		typeText(f.model, "cache")
+		assertFits(t, f.model, size[0], size[1], "builder picker while searching")
+		press(f.model, "esc", "esc", "right", "right", "right", "enter")
+		assertFits(t, f.model, size[0], size[1], "builder style picker")
+		press(f.model, "esc")
+		selectSection(t, f.model, "Permission settings")
+		selectRow(t, f.model, "permissions.allow")
+		press(f.model, "enter", "/")
+		typeText(f.model, "bash")
+		assertFits(t, f.model, size[0], size[1], "list editor while searching")
+		press(f.model, "esc", "esc", "e", "ctrl+f")
+		typeText(f.model, "read")
+		assertFits(t, f.model, size[0], size[1], "json editor while finding")
 	}
 }
 
@@ -533,8 +551,10 @@ func writeCapturedPayload(t *testing.T, f fixture) {
 	}
 }
 
+const installedStatusLine = `{"statusLine": {"type": "command", "command": "/opt/tools/cc-settings statusline"}}`
+
 func TestBuilderPreviewsWithThePayloadClaudeCodeLastSent(t *testing.T) {
-	f := newFixture(t, "")
+	f := newFixture(t, installedStatusLine)
 	writeCapturedPayload(t, f)
 	f = f.start(t)
 	press(f.model, "b")
@@ -852,5 +872,324 @@ func TestHelpAndHintsNameTheKeysForNamedFiles(t *testing.T) {
 	plain := startFixture(t, "")
 	if view := screen(plain.model); !strings.Contains(view, "1-4 scope") {
 		t.Fatalf("without named files the hint stays as it was:\n%s", view)
+	}
+}
+
+func builderText(m *Model) string {
+	return strings.Join(strings.Fields(statusline.StripControlSequences(m.builder.view(m, 400, 80))), " ")
+}
+
+func captureFixtureFile(t *testing.T, f fixture, name string, age time.Duration) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "statusline", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := statusline.Capture(f.capturePath, raw); err != nil {
+		t.Fatal(err)
+	}
+	capturedAt := time.Unix(1800000000, 0).Add(-age)
+	if err := os.Chtimes(f.capturePath, capturedAt, capturedAt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeTranscript(t *testing.T, f fixture) {
+	t.Helper()
+	transcript, err := os.ReadFile(filepath.Join("..", "statusline", "testdata", "transcript.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcriptPath := filepath.Join(f.home, ".claude", "projects", "app", "session.jsonl")
+	os.MkdirAll(filepath.Dir(transcriptPath), 0o755)
+	if err := os.WriteFile(transcriptPath, transcript, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBuilderShowsContextBeforeTheSessionsFirstResponse(t *testing.T) {
+	f := newFixture(t, installedStatusLine)
+	captureFixtureFile(t, f, "early-session.json", 10*time.Second)
+	f = f.start(t)
+	press(f.model, "b")
+	text := builderText(f.model)
+	if !strings.Contains(text, "░░░░░░░░░░ 0%") {
+		t.Fatalf("the context segment should read 0%% before the first response:\n%s", text)
+	}
+	if !strings.Contains(text, "no response yet") {
+		t.Fatalf("the builder should say the session has had no response yet:\n%s", text)
+	}
+}
+
+func TestBuilderSaysWhetherCapturedDataStillUpdates(t *testing.T) {
+	notInstalled := newFixture(t, "")
+	captureFixtureFile(t, notInstalled, "payload.json", time.Hour)
+	notInstalled = notInstalled.start(t)
+	press(notInstalled.model, "b")
+	text := builderText(notInstalled.model)
+	if strings.Contains(text, "live data") || !strings.Contains(text, "no longer updates") {
+		t.Fatalf("captured data must not be called live while the status line is not installed:\n%s", text)
+	}
+	if !strings.Contains(text, "1 hour ago") {
+		t.Fatalf("the age should read naturally:\n%s", text)
+	}
+	press(notInstalled.model, "i")
+	notInstalled.model.builder.loadPayload()
+	if text := builderText(notInstalled.model); strings.Contains(text, "live data") || !strings.Contains(text, "once you save") {
+		t.Fatalf("a staged install is not live until it is saved:\n%s", text)
+	}
+	press(notInstalled.model, "ctrl+s")
+	notInstalled.model.builder.loadPayload()
+	if text := builderText(notInstalled.model); !strings.Contains(text, "live data") {
+		t.Fatalf("a saved install makes the captured data live:\n%s", text)
+	}
+	installed := newFixture(t, installedStatusLine)
+	captureFixtureFile(t, installed, "payload.json", time.Hour)
+	installed = installed.start(t)
+	press(installed.model, "b")
+	if text := builderText(installed.model); !strings.Contains(text, "live data") || strings.Contains(text, "no longer updates") {
+		t.Fatalf("with the status line installed the captured data is live:\n%s", text)
+	}
+}
+
+func TestDescribeAgeUsesSingularUnits(t *testing.T) {
+	cases := map[time.Duration]string{
+		2 * time.Second:  "just now",
+		30 * time.Second: "30 seconds ago",
+		time.Minute:      "1 minute ago",
+		5 * time.Minute:  "5 minutes ago",
+		90 * time.Minute: "1 hour ago",
+		3 * time.Hour:    "3 hours ago",
+		49 * time.Hour:   "2 days ago",
+	}
+	for age, want := range cases {
+		if got := describeAge(age); got != want {
+			t.Errorf("%v: got %q want %q", age, got, want)
+		}
+	}
+}
+
+func TestBuilderExplainsAHiddenSegmentAndShowsASample(t *testing.T) {
+	f := newFixture(t, "")
+	writeTranscript(t, f)
+	f = f.start(t)
+	press(f.model, "b", "right", "right", "right")
+	if selected := f.model.builder.selected(); selected == nil || selected.Kind != "context" {
+		t.Fatalf("expected the context segment to be selected, got %+v", selected)
+	}
+	text := builderText(f.model)
+	if !strings.Contains(text, "hidden") || !strings.Contains(text, "context_window_size") {
+		t.Fatalf("a hidden segment should say which data it is missing:\n%s", text)
+	}
+	if !strings.Contains(text, "with example data: ████████░░ 76%") {
+		t.Fatalf("a hidden segment should show what it looks like with example data:\n%s", text)
+	}
+}
+
+func TestBuilderEnterOpensAStylePicker(t *testing.T) {
+	f := newFixture(t, "")
+	writeCapturedPayload(t, f)
+	f = f.start(t)
+	press(f.model, "b", "right", "right", "right", "enter")
+	if view := screen(f.model); !strings.Contains(view, "percent left") || !strings.Contains(view, "48% left") {
+		t.Fatalf("the style picker should list each style with its current value:\n%s", view)
+	}
+	choosePickerOption(t, f.model, "full window")
+	if got := f.model.builder.config.Lines[0][3]; got.Kind != "context" || got.Style != "window" {
+		t.Fatalf("the chosen style was not applied: %+v", got)
+	}
+	if f.model.editor != nil || !f.model.builder.dirty {
+		t.Fatal("choosing a style should close the picker and mark the layout unsaved")
+	}
+}
+
+func TestSlashInTheBuilderSearchesSegmentsToAdd(t *testing.T) {
+	f := newFixture(t, "")
+	writeCapturedPayload(t, f)
+	f = f.start(t)
+	press(f.model, "b", "/")
+	typeText(f.model, "transcript")
+	view := screen(f.model)
+	if !strings.Contains(view, "Transcript file") || strings.Contains(view, "Vim mode") {
+		t.Fatalf("the segment list should be narrowed to the search:\n%s", view)
+	}
+	press(f.model, "enter")
+	if got := f.model.builder.config.Lines[0][1]; got.Kind != "transcript" {
+		t.Fatalf("enter should add the matching segment, got %+v", got)
+	}
+}
+
+func TestPickerSearchMatchesDataFieldsAndEscClearsBeforeClosing(t *testing.T) {
+	f := newFixture(t, "")
+	writeCapturedPayload(t, f)
+	f = f.start(t)
+	press(f.model, "b", "a", "/")
+	typeText(f.model, "added_dirs")
+	if view := screen(f.model); !strings.Contains(view, "Added directories") || strings.Contains(view, "Session cost") {
+		t.Fatalf("searching by field name should find the segment that shows it:\n%s", view)
+	}
+	press(f.model, "esc")
+	if _, stillOpen := f.model.editor.(*pickerEditor); !stillOpen {
+		t.Fatal("the first esc should clear the search, not close the picker")
+	}
+	if view := screen(f.model); !strings.Contains(view, "Model") || strings.Contains(view, "added_dirs▏") {
+		t.Fatalf("clearing the search should show every option again:\n%s", view)
+	}
+	press(f.model, "/")
+	typeText(f.model, "zzz")
+	if view := screen(f.model); !strings.Contains(view, "No match") {
+		t.Fatalf("an empty result should say so:\n%s", view)
+	}
+	before := len(f.model.builder.config.Lines[0])
+	press(f.model, "enter")
+	if len(f.model.builder.config.Lines[0]) != before {
+		t.Fatal("enter with no match must not add anything")
+	}
+	press(f.model, "esc", "esc")
+	if f.model.editor != nil {
+		t.Fatal("a second esc should close the picker")
+	}
+}
+
+func TestEnumPickerSearchChoosesTheMatch(t *testing.T) {
+	f := startFixture(t, "")
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "effortLevel")
+	press(f.model, "enter", "/")
+	typeText(f.model, "hi")
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "effortLevel"); value != "high" {
+		t.Fatalf("got %v", value)
+	}
+}
+
+func TestListEditorSearchFiltersEntriesAndActsOnTheShownOne(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"allow": ["Read", "Bash(npm run test:*)", "Edit"]}}`)
+	selectSection(t, f.model, "Permission settings")
+	selectRow(t, f.model, "permissions.allow")
+	press(f.model, "enter", "/")
+	typeText(f.model, "bash")
+	if view := screen(f.model); !strings.Contains(view, "Bash(npm run test:*)") || strings.Contains(view, "  Edit") {
+		t.Fatalf("the list should be narrowed to the search:\n%s", view)
+	}
+	press(f.model, "enter", "d")
+	value, _ := userValue(f.model, "permissions.allow")
+	if got := jsondoc.Compact(value); got != `["Read","Edit"]` {
+		t.Fatalf("d should delete the entry the search shows, got %s", got)
+	}
+	press(f.model, "esc")
+	if _, stillOpen := f.model.editor.(*listEditor); !stillOpen {
+		t.Fatal("the first esc should clear the search, not close the list")
+	}
+}
+
+func TestJSONEditorFindJumpsToTheNextMatchWithoutEditing(t *testing.T) {
+	f := startFixture(t, `{"hooks": {"Start": [1], "Stop": [2], "Notification": [3]}}`)
+	selectSection(t, f.model, "Permission settings")
+	selectRow(t, f.model, "hooks")
+	press(f.model, "enter")
+	editor := f.model.editor.(*jsonEditor)
+	document := editor.area.Value()
+	wantLine := -1
+	for number, line := range strings.Split(document, "\n") {
+		if strings.Contains(line, `"Stop"`) {
+			wantLine = number
+		}
+	}
+	press(f.model, "ctrl+f")
+	typeText(f.model, "stop")
+	press(f.model, "enter")
+	if editor.area.Line() != wantLine || wantLine < 1 {
+		t.Fatalf("cursor on line %d, the match is on line %d", editor.area.Line(), wantLine)
+	}
+	if editor.area.Value() != document {
+		t.Fatal("typing a search term must not change the document")
+	}
+	press(f.model, "ctrl+f")
+	typeText(f.model, "zzz")
+	press(f.model, "enter")
+	if !strings.Contains(screen(f.model), "No match") {
+		t.Fatalf("a failed find should say so:\n%s", screen(f.model))
+	}
+	if editor.area.Value() != document {
+		t.Fatal("a failed find must not change the document")
+	}
+}
+
+func TestSearchMatchesDescriptionsAndTopicsWithNameMatchesFirst(t *testing.T) {
+	f := startFixture(t, "")
+	press(f.model, "/")
+	typeText(f.model, "sonnet")
+	press(f.model, "enter")
+	if len(f.model.rows) != 1 || f.model.rows[0].label != "model" {
+		t.Fatalf("a word from the full description should find the setting: %+v", f.model.rows)
+	}
+	press(f.model, "esc", "/")
+	typeText(f.model, "permission")
+	press(f.model, "enter")
+	labels := map[string]bool{}
+	for _, found := range f.model.rows {
+		labels[found.label] = true
+	}
+	if !labels["hooks"] || !labels["statusLine"] {
+		t.Fatalf("a topic name should find the settings under it: %v", labels)
+	}
+	if f.model.rows[0].label != "permissions.allow" {
+		t.Fatalf("settings whose name matches come first, got %q", f.model.rows[0].label)
+	}
+}
+
+func TestSearchIsExplainedInHelpAndHints(t *testing.T) {
+	f := newFixture(t, "")
+	writeCapturedPayload(t, f)
+	f = f.start(t)
+	press(f.model, "?")
+	if view := screen(f.model); !strings.Contains(view, "ctrl+f") || !strings.Contains(view, "segments") {
+		t.Fatalf("help should describe search in every place it works:\n%s", view)
+	}
+	press(f.model, "esc", "b")
+	if view := screen(f.model); !strings.Contains(view, "/ search") {
+		t.Fatalf("the builder hints should mention search:\n%s", view)
+	}
+	press(f.model, "a")
+	if view := screen(f.model); !strings.Contains(view, "/ search") {
+		t.Fatalf("the picker hints should mention search:\n%s", view)
+	}
+}
+
+func TestSlashStartsAFreshSearch(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"allow": ["Read", "Bash(npm run test:*)", "Edit"]}}`)
+	press(f.model, "/")
+	typeText(f.model, "allow")
+	press(f.model, "enter", "/")
+	typeText(f.model, "effort")
+	press(f.model, "enter")
+	if f.model.filter != "effort" || len(f.model.rows) != 1 || f.model.rows[0].label != "effortLevel" {
+		t.Fatalf("a second search should replace the first: filter %q rows %+v", f.model.filter, f.model.rows)
+	}
+	press(f.model, "esc")
+	selectSection(t, f.model, "Permission settings")
+	selectRow(t, f.model, "permissions.allow")
+	press(f.model, "enter", "/")
+	typeText(f.model, "bash")
+	press(f.model, "enter", "/")
+	typeText(f.model, "edit")
+	list := f.model.editor.(*listEditor)
+	if shown := list.shownItems(); list.search.term != "edit" || len(shown) != 1 || list.items[shown[0]] != "Edit" {
+		t.Fatalf("a second list search should replace the first: term %q shown %v", list.search.term, shown)
+	}
+}
+
+func TestSearchRanksExactNamesThenPrefixesThenOtherNameMatches(t *testing.T) {
+	f := startFixture(t, "")
+	press(f.model, "/")
+	typeText(f.model, "Hooks")
+	press(f.model, "enter")
+	var labels []string
+	for _, found := range f.model.rows {
+		labels = append(labels, found.label)
+	}
+	if got := strings.Join(labels, " "); got != "hooks hooksTimeout disableAllHooks" {
+		t.Fatalf("got %q", got)
 	}
 }
