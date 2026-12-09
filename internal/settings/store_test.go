@@ -304,3 +304,139 @@ func TestSaveKeepsTheFileEndingItFound(t *testing.T) {
 		t.Fatalf("a file without a trailing newline should stay that way, got %q", got)
 	}
 }
+
+func newSandboxWithFiles(t *testing.T, userContent string, files map[string]string) (sandbox, []string) {
+	t.Helper()
+	box := newSandbox(t, userContent)
+	var paths []string
+	for _, relative := range []string{"loco/claude-code/settings.json", "loco/pi/models.json"} {
+		content, wanted := files[relative]
+		if !wanted {
+			continue
+		}
+		path := filepath.Join(filepath.Dir(box.home), relative)
+		if content != "" {
+			writeFile(t, path, content)
+		}
+		paths = append(paths, path)
+	}
+	locations := box.store.Locations()
+	locations.Files = paths
+	box.store = Open(locations)
+	return box, paths
+}
+
+func TestNamedFilesOpenAsScopesAfterTheStandardOnes(t *testing.T) {
+	box, paths := newSandboxWithFiles(t, `{"model": "opus"}`, map[string]string{
+		"loco/claude-code/settings.json": `{"model": "qwen"}`,
+		"loco/pi/models.json":            `{"providers": {}}`,
+	})
+	claudeFile, piFile := FileScope(paths[0]), FileScope(paths[1])
+	want := []Scope{ScopeUser, ScopeProject, ScopeLocal, ScopeManaged, claudeFile, piFile}
+	if got := box.store.Scopes(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("scopes %v", got)
+	}
+	if !claudeFile.IsFile() || ScopeUser.IsFile() {
+		t.Fatal("only scopes made from a path are file scopes")
+	}
+	if claudeFile.Title() != "claude-code/settings.json" || piFile.Title() != "pi/models.json" {
+		t.Fatalf("titles %q %q", claudeFile.Title(), piFile.Title())
+	}
+	if claudeFile.Name() != "claude-code/settings.json" || ScopeUser.Name() != "User settings" {
+		t.Fatalf("names %q %q", claudeFile.Name(), ScopeUser.Name())
+	}
+	if value, _ := box.store.Value(claudeFile, []string{"model"}); value != "qwen" {
+		t.Fatalf("named file value %v", value)
+	}
+	if file := box.store.File(claudeFile); file.Path != paths[0] || !file.Exists || file.ReadOnly {
+		t.Fatalf("named file %+v", file)
+	}
+}
+
+func TestSavingANamedFileLeavesTheOtherFilesAlone(t *testing.T) {
+	box, paths := newSandboxWithFiles(t, `{"model": "opus"}`, map[string]string{
+		"loco/claude-code/settings.json": "{\n  \"model\": \"qwen\",\n  \"env\": {\n    \"API_TIMEOUT_MS\": \"3000000\"\n  }\n}\n",
+	})
+	scope := FileScope(paths[0])
+	if err := box.store.Set(scope, []string{"env", "API_TIMEOUT_MS"}, "60000"); err != nil {
+		t.Fatal(err)
+	}
+	if pending := box.store.Pending(); len(pending) != 1 || pending[0].Scope != scope {
+		t.Fatalf("pending %+v", pending)
+	}
+	written, err := box.store.Save()
+	if err != nil || !reflect.DeepEqual(written, []string{paths[0]}) {
+		t.Fatalf("written %v err %v", written, err)
+	}
+	want := "{\n  \"model\": \"qwen\",\n  \"env\": {\n    \"API_TIMEOUT_MS\": \"60000\"\n  }\n}\n"
+	if got := readFile(t, paths[0]); got != want {
+		t.Fatalf("named file:\n%s", got)
+	}
+	if got := readFile(t, filepath.Join(box.home, ".claude", "settings.json")); got != `{"model": "opus"}` {
+		t.Fatalf("user file changed: %q", got)
+	}
+	if box.store.PendingCount() != 0 {
+		t.Fatal("nothing should be pending after a save")
+	}
+}
+
+func TestAMissingNamedFileIsCreatedOnSave(t *testing.T) {
+	box, paths := newSandboxWithFiles(t, "", map[string]string{"loco/claude-code/settings.json": ""})
+	scope := FileScope(paths[0])
+	if box.store.File(scope).Exists {
+		t.Fatal("the file should not exist yet")
+	}
+	if err := box.store.Set(scope, []string{"model"}, "qwen"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := box.store.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, paths[0]); got != "{\n  \"model\": \"qwen\"\n}\n" {
+		t.Fatalf("created file: %q", got)
+	}
+}
+
+func TestNamedFilesStayOutOfTheEffectiveValue(t *testing.T) {
+	box, paths := newSandboxWithFiles(t, `{"model": "opus"}`, map[string]string{
+		"loco/claude-code/settings.json": `{"model": "qwen", "effortLevel": "high"}`,
+	})
+	if value, scope, _ := box.store.Effective([]string{"model"}); value != "opus" || scope != ScopeUser {
+		t.Fatalf("effective model %v from %v", value, scope)
+	}
+	if _, _, found := box.store.Effective([]string{"effortLevel"}); found {
+		t.Fatal("a key set only in a named file is not in effect for Claude Code's own files")
+	}
+	box.store.Set(FileScope(paths[0]), []string{"model"}, "other")
+	box.store.Reload()
+	if value, _ := box.store.Value(FileScope(paths[0]), []string{"model"}); value != "qwen" {
+		t.Fatalf("reload should read the named file again, got %v", value)
+	}
+}
+
+func TestANamedFileThatIsAStandardFileUsesThatScope(t *testing.T) {
+	box := newSandbox(t, `{"model": "opus"}`)
+	userPath := filepath.Join(box.home, ".claude", "settings.json")
+	elsewhere := filepath.Join(box.home, "elsewhere.json")
+	locations := box.store.Locations()
+	locations.Files = []string{userPath, elsewhere, elsewhere}
+	store := Open(locations)
+	want := []Scope{ScopeUser, ScopeProject, ScopeLocal, ScopeManaged, FileScope(elsewhere)}
+	if got := store.Scopes(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("scopes %v", got)
+	}
+	if store.ScopeForFile(userPath) != ScopeUser || store.ScopeForFile(elsewhere) != FileScope(elsewhere) {
+		t.Fatalf("scope for file: %v %v", store.ScopeForFile(userPath), store.ScopeForFile(elsewhere))
+	}
+}
+
+func TestANamedFileThatCannotBeReadIsReported(t *testing.T) {
+	box := newSandbox(t, "")
+	locations := box.store.Locations()
+	locations.Files = []string{box.project}
+	store := Open(locations)
+	scope := FileScope(box.project)
+	if store.File(scope).Err == nil || store.CanEdit(scope) == nil {
+		t.Fatal("a folder is not a settings file")
+	}
+}

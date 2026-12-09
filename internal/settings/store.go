@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/jorden-parker/cc-settings/internal/jsondoc"
@@ -28,7 +29,32 @@ var (
 	precedenceOrder = []Scope{ScopeManaged, ScopeLocal, ScopeProject, ScopeUser}
 )
 
+const fileScopePrefix = "file:"
+
+func FileScope(path string) Scope {
+	return Scope(fileScopePrefix + filepath.Clean(path))
+}
+
+func (s Scope) IsFile() bool {
+	return strings.HasPrefix(string(s), fileScopePrefix)
+}
+
+func (s Scope) filePath() string {
+	return strings.TrimPrefix(string(s), fileScopePrefix)
+}
+
+func (s Scope) Name() string {
+	if s.IsFile() {
+		return s.Title()
+	}
+	return s.Title() + " settings"
+}
+
 func (s Scope) Title() string {
+	if s.IsFile() {
+		path := s.filePath()
+		return filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path))
+	}
 	switch s {
 	case ScopeUser:
 		return "User"
@@ -56,6 +82,7 @@ type Locations struct {
 	Local        string
 	Managed      string
 	GlobalConfig string
+	Files        []string
 }
 
 func DetectEnvironment(projectDirectory string) Environment {
@@ -148,14 +175,48 @@ type Change struct {
 
 type Store struct {
 	locations    Locations
+	fileScopes   []Scope
 	files        map[Scope]*File
 	globalConfig *jsondoc.Object
 }
 
 func Open(locations Locations) *Store {
 	store := &Store{locations: locations, files: map[Scope]*File{}}
+	for _, path := range locations.Files {
+		scope := store.ScopeForFile(path)
+		if scope.IsFile() && !slices.Contains(store.fileScopes, scope) {
+			store.fileScopes = append(store.fileScopes, scope)
+		}
+	}
 	store.Reload()
 	return store
+}
+
+func (s *Store) standardPaths() map[Scope]string {
+	return map[Scope]string{
+		ScopeUser:    s.locations.User,
+		ScopeProject: s.locations.Project,
+		ScopeLocal:   s.locations.Local,
+		ScopeManaged: s.locations.Managed,
+	}
+}
+
+func (s *Store) ScopeForFile(path string) Scope {
+	standardPaths := s.standardPaths()
+	for _, scope := range AllScopes {
+		if filepath.Clean(standardPaths[scope]) == filepath.Clean(path) {
+			return scope
+		}
+	}
+	return FileScope(path)
+}
+
+func (s *Store) Scopes() []Scope {
+	return append(append([]Scope{}, AllScopes...), s.fileScopes...)
+}
+
+func (s *Store) editableScopes() []Scope {
+	return append(append([]Scope{}, EditableScopes...), s.fileScopes...)
 }
 
 func (s *Store) Locations() Locations {
@@ -163,13 +224,11 @@ func (s *Store) Locations() Locations {
 }
 
 func (s *Store) Reload() {
-	paths := map[Scope]string{
-		ScopeUser:    s.locations.User,
-		ScopeProject: s.locations.Project,
-		ScopeLocal:   s.locations.Local,
-		ScopeManaged: s.locations.Managed,
+	paths := s.standardPaths()
+	for _, scope := range s.fileScopes {
+		paths[scope] = scope.filePath()
 	}
-	for _, scope := range AllScopes {
+	for _, scope := range s.Scopes() {
 		file := &File{Scope: scope, Path: paths[scope], ReadOnly: scope == ScopeManaged}
 		if scope == ScopeProject && paths[scope] == s.locations.User {
 			file.Unavailable = "the current directory is your home directory, so this would be the user file"
@@ -356,7 +415,7 @@ func (s *Store) IsModified(scope Scope, path []string) bool {
 
 func (s *Store) Pending() []Change {
 	var changes []Change
-	for _, scope := range EditableScopes {
+	for _, scope := range s.editableScopes() {
 		for _, existing := range s.files[scope].operations {
 			changes = append(changes, Change{Scope: scope, Path: existing.path, Value: existing.value, Unset: existing.unset})
 		}
@@ -396,7 +455,7 @@ func (s *Store) GlobalConfigValue(key string) (any, bool) {
 
 func (s *Store) Save() ([]string, error) {
 	var written []string
-	for _, scope := range EditableScopes {
+	for _, scope := range s.editableScopes() {
 		file := s.files[scope]
 		if len(file.operations) == 0 {
 			continue
