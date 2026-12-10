@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-09T13:42:12Z",
+ "generatedAt": "2026-12-10T21:00:39Z",
  "isSlim": true,
  "topics": [
   "Model and responses",
@@ -724,14 +724,14 @@
    "kind": "stringList",
    "summary": "Block sandboxed commands from reading specific paths",
    "typeText": "array of path strings, using the sandbox path prefixes",
-   "default": "unset, so sandboxed commands keep the default read access, which includes credential files such as ~/.aws/credentials"
+   "default": "unset, so sandboxed commands keep the default read access, which excludes common credential locations"
   },
   {
    "key": "sandbox.filesystem.allowRead",
    "topic": "Sandbox settings",
    "scope": "Any file",
    "kind": "stringList",
-   "summary": "Re-open reading inside a region denyRead blocks",
+   "summary": "Re-open reading inside a region that denyRead blocks or that's hidden by default",
    "typeText": "array of path strings, using the sandbox path prefixes",
    "default": "unset"
   },
@@ -879,8 +879,17 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Hide or mask credential files and variables inside the sandbox",
-   "typeText": "object with files, envVars, allowPlaintextInject, awsPairs, and sigv4",
-   "default": "unset, so no credentials are protected"
+   "typeText": "object with preset, files, envVars, allowPlaintextInject, awsPairs, and sigv4",
+   "default": "unset, so only the locations hidden by default are protected"
+  },
+  {
+   "key": "sandbox.credentials.preset",
+   "topic": "Sandbox settings",
+   "scope": "User or managed",
+   "kind": "string",
+   "summary": "Choose whether the sandbox hides common credential locations such as ~/.ssh and ~/.aws",
+   "typeText": "string",
+   "default": "\"standard\". Some Claude Desktop sessions leave the locations readable even if you set \"standard\"."
   },
   {
    "key": "sandbox.credentials.files",
@@ -889,7 +898,7 @@
    "kind": "json",
    "summary": "Block or mask reads of a credential file inside the sandbox",
    "typeText": "array of objects, each with path and a mode of \"deny\" or \"mask\", plus the optional mask fields for files",
-   "default": "unset, so no credential files are protected"
+   "default": "unset"
   },
   {
    "key": "sandbox.credentials.envVars",
@@ -2311,7 +2320,7 @@
      "value": "false"
     }
    ],
-   "default": "false, so allowlists from every settings scope merge"
+   "default": "false"
   },
   {
    "key": "deniedMcpServers",
@@ -2319,7 +2328,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Block specific MCP servers by URL, command, or name",
-   "typeText": "array of objects, each with exactly one key: serverName, a string, so a claude.ai connector's display name such as \"claude.ai Slack\" works; serverCommand, an array of the command and its arguments matched exactly; or serverUrl, a URL pattern with * wildcards",
+   "typeText": "array of objects, each with exactly one key: serverName, serverCommand, or serverUrl. Denylist serverName entries also accept a claude.ai connector's display name, such as \"claude.ai Slack\"",
    "default": "unset, so no server is blocked; an empty array also blocks nothing"
   },
   {
@@ -2837,6 +2846,15 @@
    "summary": "Supply Bedrock credentials as JSON from your own command",
    "typeText": "string, a shell command line",
    "default": "unset, so Claude Code uses the ambient AWS credential chain"
+  },
+  {
+   "key": "customHeadersHelper",
+   "topic": "Authentication and providers",
+   "scope": "User or managed",
+   "kind": "string",
+   "summary": "Generate rotating HTTP headers for a gateway with your own command",
+   "typeText": "string, an absolute executable path or a shell command line",
+   "default": "unset"
   },
   {
    "key": "enforceAnthropicSignIn",
@@ -3844,6 +3862,10 @@
    "summary": "Removed in v2.1.186 and now a no-op."
   },
   {
+   "name": "CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS",
+   "summary": "Interval in milliseconds after which Claude Code refreshes the headers from customHeadersHelper."
+  },
+  {
    "name": "CLAUDE_CODE_DEBUG_LOGS_DIR",
    "summary": "Override the debug log file path."
   },
@@ -3862,6 +3884,10 @@
   {
    "name": "CLAUDE_CODE_DISABLE_ADVISOR_TOOL",
    "summary": "Set to 1 to disable the advisor tool."
+  },
+  {
+   "name": "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES",
+   "summary": "Set to 1 to stop the requests that write subagents' progress summaries, such as \"Running auth module tests\"."
   },
   {
    "name": "CLAUDE_CODE_DISABLE_AGENT_VIEW",
