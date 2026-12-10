@@ -57,6 +57,7 @@ type editorOptions struct {
 	project string
 	files   pathList
 	offline bool
+	pick    bool
 }
 
 const mostNamedFiles = 9
@@ -65,6 +66,7 @@ func editorFlagSet(options *editorOptions) *flag.FlagSet {
 	flags := flag.NewFlagSet(programName, flag.ContinueOnError)
 	flags.StringVar(&options.project, "project", ".", "project directory whose .claude settings to edit")
 	flags.Var(&options.files, "file", "edit only this settings file, wherever it is; repeat for more files")
+	flags.BoolVar(&options.pick, "pick", false, "list the Claude Code settings files found on this computer and open the ones you choose")
 	flags.BoolVar(&options.offline, "offline", false, "do not check the official docs for new settings and tools at start")
 	return flags
 }
@@ -79,7 +81,7 @@ func absoluteFilePath(named, home string) (string, error) {
 	return filepath.Abs(named)
 }
 
-func buildEditor(arguments []string, errorOutput io.Writer) (model *tui.Model, exitStatus int) {
+func buildEditor(arguments []string, input io.Reader, output, errorOutput io.Writer) (model *tui.Model, exitStatus int) {
 	options := editorOptions{}
 	flags := editorFlagSet(&options)
 	if status, parsed := parseFlags(flags, arguments, errorOutput); !parsed {
@@ -88,6 +90,14 @@ func buildEditor(arguments []string, errorOutput io.Writer) (model *tui.Model, e
 	if flags.NArg() > 0 {
 		fmt.Fprintf(errorOutput, "unknown command %q\n\n%s", flags.Arg(0), usageText())
 		return nil, 2
+	}
+	if options.pick {
+		picked, err := pickSettingsFiles(options.project, input, output)
+		if err != nil {
+			fmt.Fprintln(errorOutput, "cc-settings:", err)
+			return nil, 2
+		}
+		options.files = append(options.files, picked...)
 	}
 	environment := settings.DetectEnvironment(options.project)
 	configDirectory := environment.ConfigDirectory
@@ -127,8 +137,8 @@ func buildEditor(arguments []string, errorOutput io.Writer) (model *tui.Model, e
 	}), 0
 }
 
-func runEditor(arguments []string, errorOutput io.Writer) int {
-	model, status := buildEditor(arguments, errorOutput)
+func runEditor(arguments []string, input io.Reader, output, errorOutput io.Writer) int {
+	model, status := buildEditor(arguments, input, output, errorOutput)
 	if model == nil {
 		return status
 	}

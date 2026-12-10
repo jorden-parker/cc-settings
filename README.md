@@ -38,7 +38,7 @@ After asking for confirmation (`--yes` skips the question), this removes:
 
 - the `cc-settings` binary, wherever it is on your `PATH`
 - the completion scripts, and the lines the installer added to shell profiles. Those lines end in `# added by cc-settings`, and nothing else in a profile is touched.
-- the cache in `~/.cache/cc-settings`
+- the cache in `~/.cache/cc-settings`, including the list of config folders the status line has seen
 - a `statusLine` setting that runs `cc-settings statusline`, in your user settings and in the current project's settings, so Claude Code is not left calling a missing command. A status line that runs another program is left alone.
 
 Your status line layouts in `~/.config/cc-settings` are kept unless you pass `--purge`. Ponytail's band stays hidden after an uninstall; `/ponytail band on` shows it again. Uninstall does not know which files you edited with `--file`: before uninstalling, open each one and unset its `statusLine` (`x`), or that tool is left calling a missing command.
@@ -63,6 +63,7 @@ Pressing Tab right after `cc-settings ` lists the flags (`--file`, `--project`) 
 cc-settings                    # edit settings for the current directory's project
 cc-settings --project ~/code/app
 cc-settings --file path.json   # edit only that settings file, wherever it is kept
+cc-settings --pick             # list the Claude Code settings files found here and open the ones you choose
 cc-settings --offline          # do not read the official docs at start
 cc-settings update             # upgrade cc-settings and refresh the known settings and tools
 cc-settings update --check     # exit 1 if the catalog no longer matches the official docs
@@ -85,8 +86,8 @@ cc-settings help               # every command and flag
 Some tools keep their own Claude Code settings file and pass it to `claude --settings`, so it is not one of the four files above. Name it with `--file` and the editor works on that file alone:
 
 ```sh
-cc-settings --file ~/src/loco/claude-code/settings.json
-cc-settings --file ~/src/loco/claude-code/settings.json --file ~/other/settings.json
+cc-settings --file ~/.config/loco/claude-code/settings.json
+cc-settings --file ~/.config/loco/claude-code/settings.json --file ~/other/settings.json
 ```
 
 A `--file` session cannot change Claude Code's own configuration, and a plain `cc-settings` session cannot change a named file:
@@ -104,6 +105,26 @@ Also:
 - A file that does not exist yet is created when you save. A file that is not a JSON object is refused before the editor opens.
 - Any JSON object file opens. Keys that are not Claude Code settings are listed under "Unrecognized keys" and can be edited as JSON.
 - A tool that passes its file with `claude --settings` still loads your user settings underneath it. A named file that has no status line of its own therefore shows Claude Code's; installing one in the named file replaces it for that tool.
+
+### Finding settings files
+
+`cc-settings --pick` lists the Claude Code settings files on this computer, numbered, and opens the ones you choose as `--file` tabs. Type the numbers separated by spaces, or press enter for all of them:
+
+```
+Claude Code settings files:
+  1  ~/.claude/settings.json
+  2  ~/.claude-ollama/settings.json (new)
+  3  ~/.config/loco/claude-code/settings.json
+Open which? Numbers separated by spaces, or enter for all: 1 3
+```
+
+It looks for Claude Code config folders in three ways:
+
+- **Running sessions.** The `CLAUDE_CONFIG_DIR` of every `claude` process that is running now, read from `ps` on macOS and `/proc` on Linux. This finds the folder a tool such as loco gives Claude Code even when its launcher builds the path at run time.
+- **Folders the status line has seen.** Each time `cc-settings statusline` runs, it records the config folder of the session it draws in `~/.cache/cc-settings/config-folders`, so a tool's folder is listed after one session with that status line.
+- **A scan.** Folders named `~/.claude*`, or with `claude` in their name one or two levels under `~/.config`, that hold `settings.json`, `CLAUDE.md`, `projects` or `plugins`.
+
+Each folder contributes its `settings.json`, marked `(new)` when it does not exist yet (saving creates it), and its `.claude/settings.local.json` if there is one, which is where `claude plugin --scope local` records plugins when run in that folder. Your user settings come first, and the current project's settings files last. Mentions of `CLAUDE_CONFIG_DIR` in scripts are not used: they are almost always tests, temporary folders or paths built from variables. A template a tool copies from, such as `~/src/loco/claude-code/settings.json`, is not listed; open it with `--file`. `--pick` combines with `--file`, and the 9-file limit still applies.
 
 Keys that live in `~/.claude.json` (the "Global config" section) are shown read-only, because Claude Code writes that file itself. Change them with `/config` inside Claude Code.
 

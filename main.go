@@ -114,5 +114,5 @@ func run(arguments []string, input io.Reader, output, errorOutput io.Writer) int
 			}
 		}
 	}
-	return runEditor(arguments, errorOutput)
+	return runEditor(arguments, input, output, errorOutput)
 }

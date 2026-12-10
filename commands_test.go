@@ -362,7 +362,7 @@ func TestVersionReportsTheCommitWhenItIsKnown(t *testing.T) {
 
 func TestHelpShowsThatTheFileFlagRepeats(t *testing.T) {
 	_, output, _ := runCommand(t, "", "help")
-	if !strings.Contains(output, "cc-settings [--file <file>]... [--offline] [--project <folder>]") {
+	if !strings.Contains(output, "cc-settings [--file <file>]... [--offline] [--pick] [--project <folder>]") {
 		t.Fatalf("help:\n%s", output)
 	}
 }
@@ -382,7 +382,7 @@ func writeNamedSettingsFile(t *testing.T, isolated isolatedHome, content string)
 func editorScreen(t *testing.T, arguments ...string) string {
 	t.Helper()
 	var failure bytes.Buffer
-	model, status := buildEditor(arguments, &failure)
+	model, status := buildEditor(arguments, strings.NewReader(""), &bytes.Buffer{}, &failure)
 	if model == nil {
 		t.Fatalf("the editor did not start: exit %d, %s", status, failure.String())
 	}
@@ -487,7 +487,7 @@ func TestFileSessionChangesNothingThatBelongsToClaudeCode(t *testing.T) {
 	}
 	before := filesUnder(t, isolated.home)
 	var failure bytes.Buffer
-	model, _ := buildEditor([]string{"--file", path}, &failure)
+	model, _ := buildEditor([]string{"--file", path}, strings.NewReader(""), &bytes.Buffer{}, &failure)
 	if model == nil {
 		t.Fatalf("the editor did not start: %s", failure.String())
 	}

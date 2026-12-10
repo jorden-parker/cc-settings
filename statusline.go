@@ -47,6 +47,7 @@ func runStatusline(arguments []string, input io.Reader, output, errorOutput io.W
 		return 1
 	}
 	sessionConfigDirectory := payload.ClaudeConfigDirectory()
+	recordConfigFolder(sessionConfigDirectory)
 	if sessionConfigDirectory == "" {
 		sessionConfigDirectory = claudeConfigDirectory()
 	}
