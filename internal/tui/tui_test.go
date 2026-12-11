@@ -132,6 +132,7 @@ func keyNamed(name string) tea.KeyPressMsg {
 		"space":       {Code: tea.KeySpace, Text: " "},
 		"ctrl+s":      {Code: 's', Mod: tea.ModCtrl},
 		"ctrl+f":      {Code: 'f', Mod: tea.ModCtrl},
+		"ctrl+u":      {Code: 'u', Mod: tea.ModCtrl},
 		"shift+right": {Code: tea.KeyRight, Mod: tea.ModShift},
 		"shift+up":    {Code: tea.KeyUp, Mod: tea.ModShift},
 		"shift+down":  {Code: tea.KeyDown, Mod: tea.ModShift},
@@ -492,6 +493,42 @@ func TestEnvironmentVariablesSection(t *testing.T) {
 	press(f.model, "enter")
 	if value, _ := userValue(f.model, "env.MY_FLAG"); value != "yes" {
 		t.Fatalf("got %#v", value)
+	}
+}
+
+func TestTypedQuotesAroundATextValueAreNotSaved(t *testing.T) {
+	f := startFixture(t, "")
+	selectSection(t, f.model, "Environment variables")
+	selectRow(t, f.model, "API_TIMEOUT_MS")
+	press(f.model, "a")
+	typeText(f.model, `CLAUDE_CODE_SUBAGENT_MODEL="haiku"`)
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "env.CLAUDE_CODE_SUBAGENT_MODEL"); value != "haiku" {
+		t.Fatalf("added variable: got %#v", value)
+	}
+	selectRow(t, f.model, "CLAUDE_CODE_SUBAGENT_MODEL")
+	press(f.model, "enter")
+	press(f.model, "ctrl+u")
+	typeText(f.model, `'sonnet'`)
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "env.CLAUDE_CODE_SUBAGENT_MODEL"); value != "sonnet" {
+		t.Fatalf("edited variable: got %#v", value)
+	}
+	selectSection(t, f.model, "Model and responses")
+	selectRow(t, f.model, "model")
+	press(f.model, "enter")
+	typeText(f.model, `"haiku"`)
+	press(f.model, "enter")
+	if value, _ := userValue(f.model, "model"); value != "haiku" {
+		t.Fatalf("setting: got %#v", value)
+	}
+	press(f.model, "ctrl+s")
+	saved, err := os.ReadFile(f.userPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), `\"`) {
+		t.Fatalf("saved escaped quotes:\n%s", saved)
 	}
 }
 
