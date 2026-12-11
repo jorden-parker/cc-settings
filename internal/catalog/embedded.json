@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-10T21:00:39Z",
+ "generatedAt": "2026-12-11T22:07:34Z",
  "isSlim": true,
  "topics": [
   "Model and responses",
@@ -697,7 +697,7 @@
    "kind": "json",
    "summary": "Control which paths sandboxed commands can read and write",
    "typeText": "object with allowWrite, denyWrite, denyRead, and allowRead arrays, plus the allowManagedReadPathsOnly and disabled Booleans",
-   "default": "unset, so the default read and write boundaries apply"
+   "default": "unset, so the default read and write limits apply"
   },
   {
    "key": "sandbox.filesystem.allowWrite",
@@ -706,7 +706,7 @@
    "kind": "stringList",
    "summary": "Add paths sandboxed commands can write to",
    "typeText": "array of path strings, using the sandbox path prefixes",
-   "default": "unset, so sandboxed commands can write to the working directory, the per-user temp directory, directories you've added with --add-dir or /add-dir, and directories in permissions.additionalDirectories"
+   "default": "unset, so sandboxed commands have the default write access"
   },
   {
    "key": "sandbox.filesystem.denyWrite",
@@ -847,6 +847,23 @@
    "default": "false"
   },
   {
+   "key": "sandbox.allowNewRepositories",
+   "topic": "Sandbox settings",
+   "scope": "User or managed",
+   "kind": "boolean",
+   "summary": "Let sandboxed commands clone or create Git repositories in your working directory on macOS",
+   "typeText": "Boolean",
+   "options": [
+    {
+     "value": "true"
+    },
+    {
+     "value": "false"
+    }
+   ],
+   "default": "false"
+  },
+  {
    "key": "sandbox.ripgrep",
    "topic": "Sandbox settings",
    "scope": "User or managed",
@@ -878,7 +895,7 @@
    "topic": "Sandbox settings",
    "scope": "Any file",
    "kind": "json",
-   "summary": "Hide or mask credential files and variables inside the sandbox",
+   "summary": "Deny or mask credential files and variables for sandboxed commands",
    "typeText": "object with preset, files, envVars, allowPlaintextInject, awsPairs, and sigv4",
    "default": "unset, so only the locations hidden by default are protected"
   },
@@ -905,7 +922,7 @@
    "topic": "Sandbox settings",
    "scope": "Any file",
    "kind": "json",
-   "summary": "Unset or mask an environment variable inside the sandbox",
+   "summary": "Deny or mask an environment variable for sandboxed commands",
    "typeText": "array of objects, each with name and a mode of \"deny\" or \"mask\", plus the optional mask fields for environment variables",
    "default": "unset, so no environment variables are protected"
   },
@@ -1214,6 +1231,23 @@
    "summary": "Choose where plan mode writes plan files",
    "typeText": "string, a path relative to the project root",
    "default": "unset, so Claude Code uses ~/.claude/plans"
+  },
+  {
+   "key": "precomputeCompactionEnabled",
+   "topic": "Memory and context",
+   "scope": "Any file",
+   "kind": "boolean",
+   "summary": "Stop Claude Code from writing the compaction summary in the background before your context fills up",
+   "typeText": "Boolean",
+   "options": [
+    {
+     "value": "true"
+    },
+    {
+     "value": "false"
+    }
+   ],
+   "default": "unset, so precompute compaction is on for Pro, Max, Ultra, and Team plans in the sessions where it's available. From v2.1.219 until v2.1.283, the default was false."
   },
   {
    "key": "skillListingBudgetFraction",
@@ -2100,7 +2134,7 @@
    "topic": "Plugins and skills",
    "scope": "User, local, or managed",
    "kind": "boolean",
-   "summary": "Stop loading the skills enabled on your claude.ai account and stop downloading new ones",
+   "summary": "In terminal sessions, stop downloading the skills enabled on your claude.ai account",
    "typeText": "Boolean",
    "options": [
     {
@@ -2117,7 +2151,7 @@
    "topic": "Plugins and skills",
    "scope": "User, local, or managed",
    "kind": "boolean",
-   "summary": "Stop loading the plugins enabled on your claude.ai account and stop downloading new ones",
+   "summary": "In terminal sessions, stop loading the plugins enabled on your claude.ai account and stop downloading new ones",
    "typeText": "Boolean",
    "options": [
     {
@@ -3695,7 +3729,7 @@
   },
   {
    "name": "CCR_FORCE_BUNDLE",
-   "summary": "Set to 1 to force claude --cloud to bundle and upload your local repository instead of cloning from its remote"
+   "summary": "Set to 1 to force claude --cloud to bundle and upload your local repository."
   },
   {
    "name": "CLAUDECODE",
@@ -4403,7 +4437,7 @@
   },
   {
    "name": "CLAUDE_CODE_OTEL_DIAG_STDERR",
-   "summary": "Set to 1 to write OpenTelemetry exporter diagnostic errors to stderr."
+   "summary": "Set to 1 to write OpenTelemetry exporter diagnostic errors, such as a Prometheus port collision, to stderr in a -p or Agent SDK session."
   },
   {
    "name": "CLAUDE_CODE_OTEL_FLUSH_TIMEOUT_MS",
@@ -4615,7 +4649,7 @@
   },
   {
    "name": "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
-   "summary": "Set to 1 to skip writing prompt history and session transcripts to disk."
+   "summary": "Set to 1 to skip writing prompt history and session transcripts to disk in an interactive, -p, or Agent SDK session."
   },
   {
    "name": "CLAUDE_CODE_SKIP_VERTEX_AUTH",
@@ -4731,7 +4765,7 @@
   },
   {
    "name": "CLAUDE_CODE_USE_POWERSHELL_TOOL",
-   "summary": "Controls the PowerShell tool."
+   "summary": "On Linux, macOS, and WSL, set to 1 to enable the PowerShell tool, which requires pwsh on your PATH."
   },
   {
    "name": "CLAUDE_CODE_USE_VERTEX",
@@ -4983,11 +5017,11 @@
   },
   {
    "name": "MCP_CONNECTION_NONBLOCKING",
-   "summary": "Controls whether startup waits for MCP servers to connect before the first query."
+   "summary": "Set to 0 to make a non-interactive session wait for MCP servers at startup, as Make startup wait for servers describes."
   },
   {
    "name": "MCP_CONNECT_TIMEOUT_MS",
-   "summary": "How long blocking MCP startup waits, in milliseconds, for the connection batch before snapshotting the tool list (default: 5000)."
+   "summary": "How long blocking MCP startup waits in a non-interactive session, in milliseconds, for the connection batch before snapshotting the tool list (default: 5000)."
   },
   {
    "name": "MCP_DISCOVERY_CACHE",
