@@ -169,6 +169,18 @@ func newInputEditor(heading, hint, initial string, submit func(m *Model, text st
 	return &inputEditor{heading: heading, hint: hint, input: input, submit: submit}
 }
 
+func withoutSurroundingQuotes(text string) string {
+	trimmed := strings.TrimSpace(text)
+	if len(trimmed) < 2 {
+		return text
+	}
+	opening, closing := trimmed[0], trimmed[len(trimmed)-1]
+	if opening != closing || (opening != '"' && opening != '\'') {
+		return text
+	}
+	return trimmed[1 : len(trimmed)-1]
+}
+
 func (i *inputEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
 	if key, isKey := msg.(tea.KeyPressMsg); isKey {
 		switch key.String() {
@@ -760,7 +772,7 @@ func (m *Model) editCurrentRow(asRawJSON bool) {
 			switch index {
 			case otherIndex:
 				return newInputEditor(label, "Type the value and press enter.", customValue, func(m *Model, text string) (editor, error) {
-					if m.setValue(path, text) {
+					if m.setValue(path, withoutSurroundingQuotes(text)) {
 						announce(m)
 					}
 					return nil, nil
@@ -776,7 +788,7 @@ func (m *Model) editCurrentRow(asRawJSON bool) {
 		}}
 	case current.kind == catalog.KindString && (!isSet || valueIsText):
 		m.editor = newInputEditor(label, current.summary, textValue, func(m *Model, text string) (editor, error) {
-			if m.setValue(path, text) {
+			if m.setValue(path, withoutSurroundingQuotes(text)) {
 				announce(m)
 			}
 			return nil, nil
@@ -827,7 +839,7 @@ func (m *Model) addEnvironmentVariable() {
 		if !hasSeparator || name == "" {
 			return nil, errors.New("write it as NAME=value")
 		}
-		if m.setValue([]string{"env", name}, value) {
+		if m.setValue([]string{"env", name}, withoutSurroundingQuotes(value)) {
 			m.say("Set %s in %s (not saved yet).", name, m.scope.Name())
 		}
 		return nil, nil
