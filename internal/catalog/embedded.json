@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-11T22:07:34Z",
+ "generatedAt": "2026-12-14T22:56:27Z",
  "isSlim": true,
  "topics": [
   "Model and responses",
@@ -2387,9 +2387,12 @@
     },
     {
      "value": "false"
+    },
+    {
+     "value": "false"
     }
    ],
-   "default": "unset. These skills are off for Team and Enterprise members who sign in to claude.ai with /login. For other sign-ins, see MCP skill availability"
+   "default": "unset. These skills are off on cloud providers and for Team and Enterprise members who sign in to claude.ai with /login. For other sign-ins, see MCP skill availability"
   },
   {
    "key": "disableClaudeAiConnectors",
@@ -2954,6 +2957,15 @@
    "summary": "Refresh Google Cloud credentials with your own command",
    "typeText": "string, a shell command line",
    "default": "unset, so Claude Code's credential error tells you to run gcloud auth application-default login yourself"
+  },
+  {
+   "key": "inferenceIdpOidc",
+   "topic": "Authentication and providers",
+   "scope": "Managed",
+   "kind": "json",
+   "summary": "Have developers sign in to your LLM gateway with their company accounts",
+   "typeText": "object",
+   "default": "unset, so developers authenticate with a gateway credential"
   },
   {
    "key": "otelHeadersHelper",
@@ -5372,7 +5384,7 @@
   },
   {
    "name": "ReportFindings",
-   "summary": "Reports code-review findings as a structured list, with a file, summary, and failure scenario per finding, so Claude Code can render them instead of printing them as text.",
+   "summary": "Reports code-review findings as a structured list, with a file, summary, and failure scenario per finding, so Claude Code can render them.",
    "permission": "No"
   },
   {
