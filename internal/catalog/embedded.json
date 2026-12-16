@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-14T22:56:27Z",
+ "generatedAt": "2026-12-16T01:22:30Z",
  "isSlim": true,
  "topics": [
   "Model and responses",
@@ -2752,7 +2752,7 @@
    "kind": "boolean",
    "summary": "Get a push notification when Claude is waiting on you",
    "typeText": "Boolean",
-   "default": "unset, so Claude Code uses the value saved to your account"
+   "default": "unset"
   },
   {
    "key": "preferredNotifChannel",
@@ -2858,6 +2858,15 @@
    "default": "unset, so any provider can be used"
   },
   {
+   "key": "allowNestedModelAccessUnderForceLogin",
+   "topic": "Authentication and providers",
+   "scope": "Managed",
+   "kind": "boolean",
+   "summary": "Allow --nested-model-access on a self-hosted runner host that restricts login",
+   "typeText": "Boolean",
+   "default": "unset"
+  },
+  {
    "key": "apiKeyHelper",
    "topic": "Authentication and providers",
    "scope": "Any file",
@@ -2956,7 +2965,7 @@
    "kind": "string",
    "summary": "Refresh Google Cloud credentials with your own command",
    "typeText": "string, a shell command line",
-   "default": "unset, so Claude Code's credential error tells you to run gcloud auth application-default login yourself"
+   "default": "unset, so you refresh the credentials yourself"
   },
   {
    "key": "inferenceIdpOidc",
@@ -2974,7 +2983,7 @@
    "kind": "string",
    "summary": "Generate rotating OpenTelemetry headers with your own command",
    "typeText": "string, an executable path or a shell command line",
-   "default": "unset, so Claude Code adds no helper-generated headers"
+   "default": "unset"
   },
   {
    "key": "autoUpdatesChannel",
@@ -3817,7 +3826,7 @@
   },
   {
    "name": "CLAUDE_CODE_ARTIFACT_COMMENTS",
-   "summary": "Set to 0 to stop the Artifact tool from reading and replying to comments on an artifact."
+   "summary": "Set to 0 to stop Claude Code from watching for comments on an artifact, and the Artifact tool from reading and replying to them."
   },
   {
    "name": "CLAUDE_CODE_ARTIFACT_COMMENTS_AUTOREACT",
@@ -3973,7 +3982,7 @@
   },
   {
    "name": "CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF",
-   "summary": "Set to 1 to stop a background session's in-flight work when the supervisor stops, restarts, or updates that session's process, instead of handing it to the session's next process."
+   "summary": "Set to 1 to stop the background shell commands started by a background session's process when the supervisor stops, restarts, or updates that process."
   },
   {
    "name": "CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP",
@@ -4256,6 +4265,10 @@
    "summary": "Set to 1 to start sessions in Code Mode, an experimental feature."
   },
   {
+   "name": "CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS",
+   "summary": "Set to 1 to turn on MCP events."
+  },
+  {
    "name": "CLAUDE_CODE_EXTRA_BODY",
    "summary": "JSON object to merge into the top level of model request bodies except on some requests outside the conversation, such as /model checks."
   },
@@ -4344,6 +4357,10 @@
    "summary": "Context size, in tokens, at which idle compaction applies to a conversation (default: 200000)."
   },
   {
+   "name": "CLAUDE_CODE_IMAGE_THUMBNAILS",
+   "summary": "Set to 0 to hide image thumbnails in fullscreen rendering in Ghostty and Kitty, or 1 to show them."
+  },
+  {
    "name": "CLAUDE_CODE_LOOP_KEEPALIVE",
    "summary": "Set to 1 to run one extra iteration of an interactive self-paced /loop when its second or later iteration ends with nothing scheduled"
   },
@@ -4374,6 +4391,10 @@
   {
    "name": "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH",
    "summary": "Number of subagent layers allowed below the main conversation (default: 3)."
+  },
+  {
+   "name": "CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY",
+   "summary": "Maximum number of tool calls from one of Claude's replies that run at the same time."
   },
   {
    "name": "CLAUDE_CODE_MAX_TURNS",
@@ -4414,6 +4435,18 @@
   {
    "name": "CLAUDE_CODE_NEW_INIT",
    "summary": "Set to 1 to make /init run an interactive setup flow."
+  },
+  {
+   "name": "CLAUDE_CODE_NEW_PAINTER",
+   "summary": "Set to 0 to use the earlier painting code in the rewritten renderer that CLAUDE_CODE_NEW_RENDERER turns on, or 1 to use the rewritten painting code."
+  },
+  {
+   "name": "CLAUDE_CODE_NEW_RENDERER",
+   "summary": "Set to 0 to opt out of the rewritten terminal renderer that is rolling out, for example to check whether it causes a display problem."
+  },
+  {
+   "name": "CLAUDE_CODE_NEW_VIRTUAL_LIST",
+   "summary": "Set to 0 to scroll the conversation in fullscreen rendering with the earlier code, or 1 to use the rewritten code."
   },
   {
    "name": "CLAUDE_CODE_NONBLOCKING_STDOUT",
@@ -4548,6 +4581,10 @@
    "summary": "Set automatically in cloud sessions to the current session's ID."
   },
   {
+   "name": "CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP",
+   "summary": "Set to 1 to have claude -p restore a damaged ~/.claude.json from a backup and keep running."
+  },
+  {
    "name": "CLAUDE_CODE_RESTRICTED",
    "summary": "Set to 1 to start the session in restricted mode, the same as passing --restricted."
   },
@@ -4561,7 +4598,7 @@
   },
   {
    "name": "CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS",
-   "summary": "Maximum age in milliseconds of the last transcript message for a session that ended mid-turn to continue automatically on resume."
+   "summary": "Maximum age in milliseconds of the last transcript message for CLAUDE_CODE_RESUME_INTERRUPTED_TURN to continue a turn on resume."
   },
   {
    "name": "CLAUDE_CODE_RESUME_PROMPT",
@@ -4846,6 +4883,10 @@
   {
    "name": "CLAUDE_ENV_FILE",
    "summary": "Path to a shell script whose contents Claude Code runs before each Bash command in the same shell process, so exports in the file are visible to the command."
+  },
+  {
+   "name": "CLAUDE_GATEWAY_KEY_EXCHANGES",
+   "summary": "On a Claude apps gateway host, a colon-separated list of TLS key exchanges the gateway offers when it connects out, preferred first, such as X25519MLKEM768:P-384:P-256:X25519."
   },
   {
    "name": "CLAUDE_JOB_DIR",
@@ -5284,7 +5325,7 @@
   },
   {
    "name": "EnterPlanMode",
-   "summary": "Switches to plan mode to design an approach before coding",
+   "summary": "Has Claude design an approach before coding, in plan mode or a sidebar",
    "permission": "No"
   },
   {
@@ -5336,6 +5377,11 @@
    "name": "LSP",
    "summary": "Code intelligence via language servers: jump to definitions, find references, report type errors and warnings.",
    "permission": "No"
+  },
+  {
+   "name": "McpEvents",
+   "summary": "Lists the events that connected MCP servers offer and subscribes to one.",
+   "permission": "Some actions"
   },
   {
    "name": "Monitor",
