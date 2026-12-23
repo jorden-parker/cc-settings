@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: catalog
@@ -15,6 +16,11 @@ concurrency:
 jobs:
   keep-built-in-catalog-current:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ALERT_TITLE: The daily catalog refresh is failing
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -46,3 +52,17 @@ jobs:
           git commit -m "chore: refresh built-in catalog"
           git pull --rebase origin main
           git push origin HEAD:main
+      - name: Open an issue when the refresh fails
+        if: failure()
+        run: |
+          open_alert=$(gh issue list --app github-actions --json number,title --jq '.[] | select(.title == env.ALERT_TITLE) | .number')
+          if [ -z "$open_alert" ]; then
+            gh issue create --title "$ALERT_TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" --body "The first failed run is $RUN_URL. A docs page may have changed its layout. This issue closes itself when the refresh works again."
+          fi
+      - name: Close the issue when the refresh works again
+        if: success()
+        run: |
+          gh issue list --app github-actions --json number,title --jq '.[] | select(.title == env.ALERT_TITLE) | .number' |
+            while read -r number; do
+              gh issue close "$number" --comment "The refresh works again: $RUN_URL"
+            done
