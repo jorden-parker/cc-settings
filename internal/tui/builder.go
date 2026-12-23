@@ -22,7 +22,7 @@ const (
 	sourceTranscript = "transcript"
 	sourceExample    = "example"
 
-	installDraftNotice = "Padding and refresh are saved with the install: press i, then ctrl+s."
+	installDraftNotice = "The refresh interval is saved with the install: press i, then ctrl+s."
 )
 
 var (
@@ -208,27 +208,29 @@ func (b *builder) followInstalledSetting() {
 	b.installDraft = false
 }
 
-func (b *builder) changeInstallOptions(m *Model, padding, refreshInterval int) {
-	if padding == b.padding && refreshInterval == b.refreshInterval {
-		return
-	}
-	previousPadding, previousRefreshInterval := b.padding, b.refreshInterval
-	b.padding, b.refreshInterval = padding, refreshInterval
+func (b *builder) changeRefreshInterval(m *Model, refreshInterval int) {
+	previous := b.refreshInterval
+	b.refreshInterval = refreshInterval
 	if installed, _ := b.installState(); !installed {
 		b.installDraft = true
 		m.say("%s", installDraftNotice)
 		return
 	}
-	_, scope, _ := b.settingInEffect([]string{"statusLine", "command"})
-	current, _ := b.store.Value(scope, []string{"statusLine"})
-	setting := jsondoc.Clone(current).(*jsondoc.Object)
-	b.writeInstallOptions(setting)
-	if err := b.store.Set(scope, []string{"statusLine"}, setting); err != nil {
-		b.padding, b.refreshInterval = previousPadding, previousRefreshInterval
+	scope, err := b.updateInstalledSetting()
+	if err != nil {
+		b.refreshInterval = previous
 		m.complain("%v", err)
 		return
 	}
 	m.say("Changed for %s. Press ctrl+s to save.", scope.Name())
+}
+
+func (b *builder) updateInstalledSetting() (settings.Scope, error) {
+	_, scope, _ := b.settingInEffect([]string{"statusLine", "command"})
+	current, _ := b.store.Value(scope, []string{"statusLine"})
+	setting := jsondoc.Clone(current).(*jsondoc.Object)
+	b.writeInstallOptions(setting)
+	return scope, b.store.Set(scope, []string{"statusLine"}, setting)
 }
 
 func (b *builder) writeInstallOptions(setting *jsondoc.Object) {
@@ -538,16 +540,15 @@ func (b *builder) handleKey(m *Model, name string) tea.Cmd {
 	case "t":
 		m.editor = b.themePicker()
 	case "v":
-		b.config.VerticalPadding = (len(b.config.BlankRows()) + 1) % (statusline.MaxVerticalPadding + 1)
-		b.dirty = true
+		m.editor = &spacingEditor{builder: b}
 	case "D":
 		b.cycleSource()
 	case "+", "=":
-		b.changeInstallOptions(m, min(b.padding+1, 10), b.refreshInterval)
+		b.changePadding(m, sideLeft, 1, true)
 	case "-", "_":
-		b.changeInstallOptions(m, max(b.padding-1, 0), b.refreshInterval)
+		b.changePadding(m, sideLeft, -1, true)
 	case "R":
-		b.changeInstallOptions(m, b.padding, nextRefreshInterval(b.refreshInterval))
+		b.changeRefreshInterval(m, nextRefreshInterval(b.refreshInterval))
 	case "i":
 		b.install(m)
 	case "A":
@@ -689,19 +690,19 @@ func onBaseColor(text, code string) string {
 func (b *builder) previewLines(terminalWidth int, marksSelection bool) []string {
 	contentWidth := statusline.MaxWidthFromColumns(strconv.Itoa(terminalWidth), b.padding)
 	fitted := statusline.Fit(b.config, b.payload, b.environment(contentWidth))
-	title := fmt.Sprintf("─ Preview · %d columns wide · padding %d ", terminalWidth, b.padding)
+	title := fmt.Sprintf("─ Preview · %d columns wide ", terminalWidth)
 	lines := []string{styleDim.Render(title + strings.Repeat("─", max(0, terminalWidth-statusline.DisplayWidth(title))))}
 	if len(fitted.Lines) == 0 {
 		return append(lines, styleDim.Render("  (nothing to show: every segment is hidden with this data)"))
 	}
-	indent := strings.Repeat(" ", statusline.BuiltInSpacing+b.padding)
-	blankRows := b.config.BlankRows()
-	lines = append(lines, blankRows...)
+	indent := strings.Repeat(" ", statusline.BuiltInSpacing+b.paddingBySide()[sideLeft])
+	insideWidth := b.config.WidthInside(contentWidth)
+	lines = append(lines, statusline.BlankRows(b.config.PaddingAbove)...)
 	baseCode := b.defaultTextCode()
 	for _, line := range fitted.Lines {
 		text := line.Text
-		if contentWidth > 0 {
-			text = truncate(text, contentWidth)
+		if insideWidth > 0 {
+			text = truncate(text, insideWidth)
 		}
 		lines = append(lines, indent+onBaseColor(text, baseCode))
 		for _, shown := range line.Shown {
@@ -711,7 +712,7 @@ func (b *builder) previewLines(terminalWidth int, marksSelection bool) []string 
 			}
 		}
 	}
-	lines = append(lines, blankRows...)
+	lines = append(lines, statusline.BlankRows(b.config.PaddingBelow)...)
 	if len(fitted.Dropped) > 0 {
 		labels := make([]string, len(fitted.Dropped))
 		for index, segment := range fitted.Dropped {
@@ -733,7 +734,7 @@ func (b *builder) view(m *Model, width, height int) string {
 	}
 	lines = append(lines, "")
 	const layoutHeading = "Layout   "
-	layoutOptions := wrapItems([]string{"theme " + statusline.ThemeNamed(b.config.Theme).Title + " (t)", fmt.Sprintf("separator %q (S)", b.separatorInUse()), fmt.Sprintf("vertical padding %d (v)", len(b.config.BlankRows())), "dimmed: no data now"}, width-len(layoutHeading))
+	layoutOptions := wrapItems([]string{"theme " + statusline.ThemeNamed(b.config.Theme).Title + " (t)", fmt.Sprintf("separator %q (S)", b.separatorInUse()), "spacing " + b.paddingSummary() + " (v)", "dimmed: no data now"}, width-len(layoutHeading))
 	for index, optionLine := range layoutOptions {
 		heading := strings.Repeat(" ", len(layoutHeading))
 		if index == 0 {
@@ -751,7 +752,7 @@ func (b *builder) view(m *Model, width, height int) string {
 	if b.refreshInterval > 0 {
 		refresh = fmt.Sprintf("events and every %ds", b.refreshInterval)
 	}
-	installOptions := wrapItems([]string{"scope " + m.scope.Title() + m.editableScopeKeys(), fmt.Sprintf("padding %d (+/-)", b.padding), "refresh " + refresh + " (R)"}, width-2)
+	installOptions := wrapItems([]string{"scope " + m.scope.Title() + m.editableScopeKeys(), "refresh " + refresh + " (R)"}, width-2)
 	for _, optionLine := range installOptions {
 		lines = append(lines, "  "+optionLine)
 	}
@@ -763,7 +764,7 @@ func (b *builder) view(m *Model, width, height int) string {
 	}
 	keys := wrapItems([]string{
 		"←→ segment", "↑↓ line", "a add", "/ search segments", "d delete", "shift+←→↑↓ move", "n new line", "enter edit",
-		"t theme", "S separator", "v vertical padding", "u undo", "D data source", "i install", "? all keys",
+		"t theme", "S separator", "v spacing", "u undo", "D data source", "i install", "? all keys",
 	}, width)
 	if len(lines)+len(keys)+1 <= height {
 		lines = append(lines, "")

@@ -379,20 +379,56 @@ func TestSeparatorColour(t *testing.T) {
 	}
 }
 
-func TestVerticalPaddingSurvivesClaudeCodesTrimming(t *testing.T) {
+func TestRowsAboveAndBelowSurviveClaudeCodesTrimming(t *testing.T) {
 	payload := loadPayload(t, "payload.json")
-	config := Config{VerticalPadding: 2, Lines: [][]Segment{{{Kind: "text", Text: "a"}}, {{Kind: "text", Text: "b"}}}}
+	config := Config{PaddingAbove: 2, PaddingBelow: 1, Lines: [][]Segment{{{Kind: "text", Text: "a"}}, {{Kind: "text", Text: "b"}}}}
 	got := Render(config, payload, plainEnvironment())
-	if got != "\u2800\n\u2800\na\nb\n\u2800\n\u2800" {
+	if got != "\u2800\n\u2800\na\nb\n\u2800" {
 		t.Fatalf("Claude Code drops empty and whitespace rows, so blank rows hold a blank braille cell, got %q", got)
-	}
-	config.VerticalPadding = 99
-	if rows := strings.Count(Render(config, payload, plainEnvironment()), "\n") + 1; rows != 2+2*MaxVerticalPadding {
-		t.Fatalf("a hand-written value is capped, got %d rows", rows)
 	}
 	config.Lines = [][]Segment{{{Kind: "text"}}}
 	if got := Render(config, payload, plainEnvironment()); got != "" {
 		t.Fatalf("a status line with nothing to show takes no rows, got %q", got)
+	}
+}
+
+func TestLeftPaddingSurvivesClaudeCodesTrimming(t *testing.T) {
+	config := Config{PaddingLeft: 3, Lines: [][]Segment{{{Kind: "text", Text: "a"}}, {{Kind: "text", Text: "b"}}}}
+	if got := Render(config, loadPayload(t, "payload.json"), plainEnvironment()); got != "\x1b[0m   a\n\x1b[0m   b" {
+		t.Fatalf("Claude Code trims plain leading spaces, so a reset code goes before them, got %q", got)
+	}
+}
+
+func TestSidePaddingTakesWidthFromTheLine(t *testing.T) {
+	segments := []Segment{{Kind: "text", Text: "12345"}, {Kind: "text", Text: "678"}}
+	for _, testCase := range []struct{ left, right, dropped int }{{0, 0, 0}, {1, 0, 1}, {0, 1, 1}, {50, 50, 1}} {
+		environment := plainEnvironment()
+		environment.MaxWidth = 11
+		config := Config{PaddingLeft: testCase.left, PaddingRight: testCase.right, Lines: [][]Segment{segments}}
+		if dropped := Fit(config, loadPayload(t, "payload.json"), environment).Dropped; len(dropped) != testCase.dropped {
+			t.Errorf("left %d right %d: dropped %d segments, want %d", testCase.left, testCase.right, len(dropped), testCase.dropped)
+		}
+	}
+}
+
+func TestLoadConfigReadsPaddingSafely(t *testing.T) {
+	cases := map[string][4]int{
+		`{"paddingLeft": 1, "paddingRight": 2, "paddingAbove": 3, "paddingBelow": 0, "lines": []}`:     {1, 2, 3, 0},
+		`{"paddingLeft": -4, "paddingRight": 99, "paddingAbove": 99, "paddingBelow": -1, "lines": []}`: {0, MaxSidePadding, MaxVerticalPadding, 0},
+		`{"verticalPadding": 2, "lines": []}`:                                                          {0, 0, 2, 2},
+	}
+	for content, want := range cases {
+		path := filepath.Join(t.TempDir(), "statusline.json")
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		config, _, err := LoadConfig(path)
+		if got := [4]int{config.PaddingLeft, config.PaddingRight, config.PaddingAbove, config.PaddingBelow}; err != nil || got != want {
+			t.Errorf("%s: got %v want %v (%v)", content, got, want, err)
+		}
+		if config.LegacyVerticalPadding != 0 {
+			t.Errorf("%s: the old key should not be written back", content)
+		}
 	}
 }
 

@@ -735,18 +735,18 @@ func TestBuilderEditsTheLayout(t *testing.T) {
 
 func TestBuilderInstallWritesTheSettingAndTheLayout(t *testing.T) {
 	f := startFixture(t, "")
-	press(f.model, "b", "+", "+", "i")
+	press(f.model, "b", "R", "i")
 	value, found := userValue(f.model, "statusLine")
 	if !found {
 		t.Fatal("install should stage the statusLine setting")
 	}
-	want := `{"type":"command","command":"/opt/tools/cc-settings statusline --padding 2","padding":2}`
+	want := `{"type":"command","command":"/opt/tools/cc-settings statusline","refreshInterval":1}`
 	if got := jsondoc.Compact(value); got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 	press(f.model, "ctrl+s")
 	saved, _ := os.ReadFile(f.userPath)
-	if !strings.Contains(string(saved), `"command": "/opt/tools/cc-settings statusline --padding 2"`) {
+	if !strings.Contains(string(saved), `"command": "/opt/tools/cc-settings statusline"`) {
 		t.Fatalf("settings file:\n%s", saved)
 	}
 	layout, existed, err := statusline.LoadConfig(f.configPath)

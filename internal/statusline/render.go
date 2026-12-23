@@ -329,16 +329,20 @@ func Render(config Config, payload Payload, environment Environment) string {
 	if len(fitted.Lines) == 0 {
 		return ""
 	}
-	blankRows := config.BlankRows()
-	lines := append([]string{}, blankRows...)
-	for _, line := range fitted.Lines {
-		lines = append(lines, line.Text)
+	indent := ""
+	if config.PaddingLeft > 0 {
+		indent = "\x1b[0m" + strings.Repeat(" ", config.PaddingLeft)
 	}
-	return strings.Join(append(lines, blankRows...), "\n")
+	lines := BlankRows(config.PaddingAbove)
+	for _, line := range fitted.Lines {
+		lines = append(lines, indent+line.Text)
+	}
+	return strings.Join(append(lines, BlankRows(config.PaddingBelow)...), "\n")
 }
 
 func Fit(config Config, payload Payload, environment Environment) Fitted {
 	environment.Theme = config.Theme
+	environment.MaxWidth = config.WidthInside(environment.MaxWidth)
 	active := &renderer{payload: payload, environment: environment}
 	separator := config.Separator
 	if separator == "" {

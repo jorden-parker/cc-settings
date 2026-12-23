@@ -31,21 +31,45 @@ type Segment struct {
 }
 
 type Config struct {
-	Theme           string      `json:"theme,omitempty"`
-	VerticalPadding int         `json:"verticalPadding,omitempty"`
-	Separator       string      `json:"separator,omitempty"`
-	SeparatorColor  string      `json:"separatorColor,omitempty"`
-	Lines           [][]Segment `json:"lines"`
+	Theme                 string      `json:"theme,omitempty"`
+	PaddingLeft           int         `json:"paddingLeft,omitempty"`
+	PaddingRight          int         `json:"paddingRight,omitempty"`
+	PaddingAbove          int         `json:"paddingAbove,omitempty"`
+	PaddingBelow          int         `json:"paddingBelow,omitempty"`
+	LegacyVerticalPadding int         `json:"verticalPadding,omitempty"`
+	Separator             string      `json:"separator,omitempty"`
+	SeparatorColor        string      `json:"separatorColor,omitempty"`
+	Lines                 [][]Segment `json:"lines"`
 }
 
 const (
 	DefaultSeparator   = " │ "
+	MaxSidePadding     = 10
 	MaxVerticalPadding = 3
 	blankRow           = "\u2800"
 )
 
-func (c Config) BlankRows() []string {
-	return slices.Repeat([]string{blankRow}, max(0, min(c.VerticalPadding, MaxVerticalPadding)))
+func BlankRows(count int) []string {
+	return slices.Repeat([]string{blankRow}, count)
+}
+
+func (c Config) WidthInside(maxWidth int) int {
+	if maxWidth == 0 {
+		return 0
+	}
+	return max(1, maxWidth-c.PaddingLeft-c.PaddingRight)
+}
+
+func (c Config) withSafePadding() Config {
+	if c.LegacyVerticalPadding > 0 {
+		c.PaddingAbove, c.PaddingBelow = c.LegacyVerticalPadding, c.LegacyVerticalPadding
+		c.LegacyVerticalPadding = 0
+	}
+	c.PaddingLeft = max(0, min(c.PaddingLeft, MaxSidePadding))
+	c.PaddingRight = max(0, min(c.PaddingRight, MaxSidePadding))
+	c.PaddingAbove = max(0, min(c.PaddingAbove, MaxVerticalPadding))
+	c.PaddingBelow = max(0, min(c.PaddingBelow, MaxVerticalPadding))
+	return c
 }
 
 type SeparatorInfo struct {
@@ -115,7 +139,7 @@ func LoadConfig(path string) (Config, bool, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return DefaultConfig(), true, err
 	}
-	return config, true, nil
+	return config.withSafePadding(), true, nil
 }
 
 func SaveConfig(path string, config Config) error {

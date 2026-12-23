@@ -265,19 +265,22 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `s`, `c`, `B`, `p` | shortcuts for the same options: next style, next colour, toggle bold, edit prefix |
 | `t` | choose a theme (see [Themes and text styles](#themes-and-text-styles)) |
 | `S` | choose the separator from a list, type your own, or change its colour |
-| `v` | vertical padding: 0 to 3 blank rows above and below the status line |
+| `v` | open the spacing panel: left, right, above and below, each on its own or in pairs |
 | `u` | undo the last layout change; everything done in one visit to the edit panel is one change |
 | `?` | list every builder key |
 | `D` | switch the preview data source |
-| `+` `-`, `R` | padding, refresh interval; both count as unsaved changes (see below) |
+| `+` `-` | padding on the left and right together |
+| `R` | refresh interval |
 | `i` | stage the install in the active scope, or in the active `--file` tab; `ctrl+s` saves it |
 | `A` | use this status line in all configs (user settings and every `--file` file); asks first |
 
 In the edit panel, `↑` `↓` choose an option, `←` `→` change it, `enter` opens the full list or a text field, and `esc` closes the panel. In the style, colour, theme and separator lists the preview follows the highlighted choice: `enter` keeps it and `esc` puts the old one back.
 
-Claude Code's own `padding` setting is horizontal only, and it removes empty rows from a status line. Vertical padding therefore prints rows that hold one blank braille character (U+2800), which Claude Code keeps.
+In the spacing panel, `↑` `↓` choose a side and `←` `→` change that side alone. Hold `shift` to change it and the opposite side together. Left and right go up to 10 columns, above and below up to 3 rows. Space on the right is kept free rather than drawn, so it shows only when a long line drops segments sooner.
 
-Padding and the refresh interval are part of the `statusLine` setting, not of the layout. If the status line is already installed, changing them updates the setting in the file it is installed in, and `ctrl+s` saves it. If it is not installed, they are saved with the install: press `i`, then `ctrl+s`. Quitting before that asks first.
+Spacing is saved with the layout, not in Claude Code's own `padding` setting, which always applies to both sides. If your setting already has a `padding`, the preview includes it, and the first change you make in the builder moves it into the layout. Claude Code trims plain blank space from a status line, so left padding starts with a colour reset code and blank rows hold one blank braille character (U+2800).
+
+The refresh interval is part of the `statusLine` setting. If the status line is already installed, `R` updates the setting in the file it is installed in, and `ctrl+s` saves it. If it is not installed, the interval is saved with the install: press `i`, then `ctrl+s`. Quitting before that asks first.
 
 Claude Code's own layout is stored in `~/.config/cc-settings/statusline.json` (`XDG_CONFIG_HOME` is honoured). A file opened with `--file` gets its own layout in `~/.config/cc-settings/statuslines/`, and the command installed in that file names it: `cc-settings statusline --config <layout>`. Changing one layout never changes another.
 

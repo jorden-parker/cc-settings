@@ -246,32 +246,3 @@ func TestSeparatorColourCanBeChosen(t *testing.T) {
 		t.Fatal("the preview should colour the separator")
 	}
 }
-
-func TestVerticalPaddingShowsInThePreviewAndIsSaved(t *testing.T) {
-	f := startWithSegments(t, "", statusline.Segment{Kind: "text", Text: "one"})
-	press(f.model, "v")
-	rows := strings.Split(screen(f.model), "\n")
-	for index, row := range rows {
-		if row != "  one" {
-			continue
-		}
-		above, marker, below := rows[index-1], rows[index+1], rows[index+2]
-		if strings.Trim(above, " \u2800") != "" || marker != "  ▔▔▔" || strings.Trim(below, " \u2800") != "" {
-			t.Fatalf("expected a blank row on each side:\n%s", screen(f.model))
-		}
-		press(f.model, "ctrl+s")
-		if saved, _, _ := statusline.LoadConfig(f.configPath); saved.VerticalPadding != 1 {
-			t.Fatalf("got %d", saved.VerticalPadding)
-		}
-		press(f.model, "v", "v", "v")
-		if got := f.model.builder.config.VerticalPadding; got != 0 {
-			t.Fatalf("v should go back to 0 after the maximum, got %d", got)
-		}
-		press(f.model, "u")
-		if got := f.model.builder.config.VerticalPadding; got != 3 {
-			t.Fatalf("undo should cover vertical padding, got %d", got)
-		}
-		return
-	}
-	t.Fatalf("the line is missing:\n%s", screen(f.model))
-}

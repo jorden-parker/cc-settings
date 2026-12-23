@@ -92,11 +92,11 @@ func TestPreviewStaysVisibleInAShortTerminalAndWhileEditing(t *testing.T) {
 	}
 }
 
-func TestPaddingAndRefreshAreStagedWhereTheStatusLineIsInstalled(t *testing.T) {
+func TestRefreshIsStagedWhereTheStatusLineIsInstalled(t *testing.T) {
 	f := newFixture(t, `{"statusLine": {"type": "command", "command": "/opt/tools/cc-settings statusline", "hideVimModeIndicator": true}}`).start(t)
-	press(f.model, "2", "b", "+", "+", "R")
+	press(f.model, "2", "b", "R")
 	value, _ := userValue(f.model, "statusLine")
-	want := `{"type":"command","command":"/opt/tools/cc-settings statusline --padding 2","hideVimModeIndicator":true,"padding":2,"refreshInterval":1}`
+	want := `{"type":"command","command":"/opt/tools/cc-settings statusline","hideVimModeIndicator":true,"refreshInterval":1}`
 	if got := jsondoc.Compact(value); got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -104,15 +104,15 @@ func TestPaddingAndRefreshAreStagedWhereTheStatusLineIsInstalled(t *testing.T) {
 		t.Fatalf("one setting changed, got %d unsaved", f.model.unsavedCount())
 	}
 	if isQuit(press(f.model, "q")) {
-		t.Fatal("quitting with unsaved padding must ask first")
+		t.Fatal("quitting with an unsaved refresh interval must ask first")
 	}
-	press(f.model, "n", "-", "-", "R", "R", "R", "R", "R", "R")
+	press(f.model, "n", "R", "R", "R", "R", "R", "R")
 	if f.model.unsavedCount() != 0 {
-		t.Fatalf("back at the saved values nothing is unsaved, got %d", f.model.unsavedCount())
+		t.Fatalf("back at the saved value nothing is unsaved, got %d", f.model.unsavedCount())
 	}
-	press(f.model, "+", "ctrl+s")
-	if saved := fileBytes(t, f.userPath); !strings.Contains(saved, `"padding": 1`) || !strings.Contains(saved, "statusline --padding 1") {
-		t.Fatalf("ctrl+s should save the padding: %s", saved)
+	press(f.model, "R", "ctrl+s")
+	if saved := fileBytes(t, f.userPath); !strings.Contains(saved, `"refreshInterval": 1`) {
+		t.Fatalf("ctrl+s should save the interval: %s", saved)
 	}
 	if _, err := os.Stat(f.projectPath); !os.IsNotExist(err) {
 		t.Fatal("the project file must not be created")
@@ -132,38 +132,34 @@ func TestRefreshCyclesOnFromAHandWrittenInterval(t *testing.T) {
 	}
 }
 
-func TestPaddingWithoutAnInstallCountsAsUnsaved(t *testing.T) {
+func TestRefreshWithoutAnInstallCountsAsUnsaved(t *testing.T) {
 	f := startFixture(t, "")
-	press(f.model, "b", "-")
-	if f.model.unsavedCount() != 0 {
-		t.Fatal("- at zero padding changes nothing")
-	}
-	press(f.model, "+")
+	press(f.model, "b", "R")
 	if isQuit(press(f.model, "q")) {
-		t.Fatal("quitting with unsaved padding must ask first")
+		t.Fatal("quitting with an unsaved refresh interval must ask first")
 	}
 	if isQuit(press(f.model, "s")) {
-		t.Fatal("padding cannot be saved without an install, so save and quit must stay")
+		t.Fatal("the interval cannot be saved without an install, so save and quit must stay")
 	}
 	if !strings.Contains(f.model.message, "press i") {
 		t.Fatalf("the message should say how to save it: %q", f.model.message)
 	}
 	press(f.model, "i", "ctrl+s")
 	if f.model.unsavedCount() != 0 || !isQuit(press(f.model, "q")) {
-		t.Fatalf("the install saves the padding, got %d unsaved", f.model.unsavedCount())
+		t.Fatalf("the install saves the interval, got %d unsaved", f.model.unsavedCount())
 	}
-	if saved := fileBytes(t, f.userPath); !strings.Contains(saved, `"padding": 1`) {
+	if saved := fileBytes(t, f.userPath); !strings.Contains(saved, `"refreshInterval": 1`) {
 		t.Fatalf("got %s", saved)
 	}
 }
 
-func TestRevertingTheSettingResetsThePadding(t *testing.T) {
+func TestRevertingTheSettingResetsTheRefreshInterval(t *testing.T) {
 	f := startFixture(t, installedStatusLine)
-	press(f.model, "b", "+", "+")
+	press(f.model, "b", "R", "R")
 	selectSection(t, f.model, "Permission settings")
 	selectRow(t, f.model, "statusLine")
 	press(f.model, "u", "b")
-	if f.model.builder.padding != 0 || f.model.unsavedCount() != 0 {
-		t.Fatalf("padding %d, %d unsaved", f.model.builder.padding, f.model.unsavedCount())
+	if f.model.builder.refreshInterval != 0 || f.model.unsavedCount() != 0 {
+		t.Fatalf("interval %d, %d unsaved", f.model.builder.refreshInterval, f.model.unsavedCount())
 	}
 }
