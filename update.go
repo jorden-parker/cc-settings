@@ -31,7 +31,7 @@ func updateFlagSet(options *updateOptions) *flag.FlagSet {
 
 func refreshCatalogAndReport(embeddedOutput string, output, errorOutput io.Writer) int {
 	previous := catalog.Load()
-	refreshed, warnings, err := refreshCatalog()
+	refreshed, warnings, err := refreshCatalog(embeddedOutput != "")
 	for _, warning := range warnings {
 		fmt.Fprintln(errorOutput, "warning:", warning)
 	}

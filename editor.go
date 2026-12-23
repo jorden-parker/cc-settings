@@ -31,10 +31,18 @@ func catalogFromTheDocs() (catalog.Catalog, []string, error) {
 	return built, warnings, err
 }
 
-func refreshCatalog() (catalog.Catalog, []string, error) {
+func refreshCatalog(everyPageMustBeRead bool) (catalog.Catalog, []string, error) {
+	known := catalog.Load()
 	refreshed, warnings, err := catalogFromTheDocs()
-	if err != nil {
+	nothingWasRead := len(refreshed.Settings) == 0
+	if err != nil && (everyPageMustBeRead || nothingWasRead) {
 		return catalog.Catalog{}, warnings, err
+	}
+	if err != nil {
+		warnings = append(warnings, fmt.Sprintf("%v; kept the entries already known", err))
+	}
+	if !everyPageMustBeRead {
+		refreshed.KeepMissingFrom(known)
 	}
 	if err := catalog.WriteFile(catalog.CachePath(), refreshed); err != nil {
 		return catalog.Catalog{}, warnings, err
@@ -131,7 +139,7 @@ func buildEditor(arguments []string, input io.Reader, output, errorOutput io.Wri
 		StatusLine:     tui.DefaultStatusLineOptions(environment.Home, configDirectory),
 		RefreshAtStart: !options.offline && loaded.IsOlderThan(catalog.FreshFor, time.Now()),
 		Refresh: func() (catalog.Catalog, error) {
-			refreshed, _, err := refreshCatalog()
+			refreshed, _, err := refreshCatalog(false)
 			return refreshed, err
 		},
 	}), 0

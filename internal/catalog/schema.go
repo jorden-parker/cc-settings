@@ -3,12 +3,15 @@ package catalog
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 )
 
 var envTableRow = regexp.MustCompile("^\\| `([A-Z][A-Z0-9_]+)` \\| (.*) \\|\\s*$")
+
+var errNoVariablesTable = errors.New("environment variables page has no variables table; the page layout may have changed")
 
 func parseEnvVars(markdown string) []EnvVar {
 	var variables []EnvVar

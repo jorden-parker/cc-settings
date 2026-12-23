@@ -322,6 +322,6 @@ Commands and their flags are declared once, in `commands()` in `main.go` and the
 - Managed settings and `~/.claude.json` keys are read-only.
 - There are no prebuilt binaries: installing and upgrading build from source with Go.
 - Developed and tested on macOS. Linux should behave the same; Windows is untested.
-- The catalog depends on the layout of the docs pages. If the key index disappears from the settings reference, or the tool table from the tools reference, a refresh reports an error and the previous catalog stays in use; smaller layout changes can make it classify a key's type less precisely, and `e` (raw JSON) still edits any key.
+- The catalog depends on the layout of the docs pages. If the key index disappears from the settings reference, a refresh reports an error and the previous catalog stays in use. If the tool table or the environment variables table disappears, a refresh keeps the tools or variables it already knows, warns, and updates the rest; `update --check` and the daily workflow still fail, so the break is noticed. Smaller layout changes can make it classify a key's type less precisely, and `e` (raw JSON) still edits any key.
 - A tool's row covers the whole tool only, and shows what the settings files say. A tool can also be unavailable for other reasons, such as your plan, platform or a `--disallowedTools` flag, which the editor cannot see.
 - GitHub turns scheduled workflows off in a public repository after 60 days without activity. If the daily catalog workflow stops, turn it on again under the repository's Actions tab.

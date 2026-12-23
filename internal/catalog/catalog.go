@@ -172,18 +172,30 @@ func Build(sources Sources, now time.Time) (Catalog, error) {
 		}
 	}
 	var tools []Tool
+	var toolsErr, envVarsErr error
 	if len(sources.Tools) > 0 {
-		if tools, err = parseTools(string(sources.Tools)); err != nil {
-			return Catalog{}, err
-		}
+		tools, toolsErr = parseTools(string(sources.Tools))
+	}
+	envVars := parseEnvVars(string(sources.EnvVars))
+	if len(sources.EnvVars) > 0 && len(envVars) == 0 {
+		envVarsErr = errNoVariablesTable
 	}
 	return Catalog{
 		GeneratedAt: now.UTC().Format(time.RFC3339),
 		Topics:      topics,
 		Settings:    settings,
-		EnvVars:     parseEnvVars(string(sources.EnvVars)),
+		EnvVars:     envVars,
 		Tools:       tools,
-	}, nil
+	}, errors.Join(toolsErr, envVarsErr)
+}
+
+func (c *Catalog) KeepMissingFrom(known Catalog) {
+	if len(c.Tools) == 0 {
+		c.Tools = known.Tools
+	}
+	if len(c.EnvVars) == 0 {
+		c.EnvVars = known.EnvVars
+	}
 }
 
 func (c Catalog) Slim() Catalog {

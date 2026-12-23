@@ -571,6 +571,44 @@ func TestUpdateCatalogReportsToolsAlongsideSettings(t *testing.T) {
 	mustExist(t, filepath.Join(isolated.cacheHome, "cc-settings", "catalog.json"))
 }
 
+func TestAPageThatCannotBeReadDoesNotStopTheOthersFromRefreshing(t *testing.T) {
+	for address, expectedWarning := range map[string]string{"/tools": "tool table", "/env": "variables table"} {
+		t.Run(address, func(t *testing.T) {
+			served := serveDocsFixtures(t)
+			isolateHome(t, "/bin/zsh")
+			if status, _, errorOutput := runCommand(t, "", "update", "--catalog"); status != 0 {
+				t.Fatalf("status %d: %s", status, errorOutput)
+			}
+			before := catalog.Load()
+			served.pages[address] = "# A new layout\n"
+			served.pages["/reference"] = strings.ReplaceAll(served.pages["/reference"], "nuCap", "xiCap")
+
+			if status, _, errorOutput := runCommand(t, "", "update", "--check"); status != 1 || !strings.Contains(errorOutput, expectedWarning) {
+				t.Fatalf("a check must fail on a page it cannot read: status %d: %s", status, errorOutput)
+			}
+			embedded := filepath.Join(t.TempDir(), "embedded.json")
+			if status, _, errorOutput := runCommand(t, "", "update", "--embedded-output", embedded); status != 1 || !strings.Contains(errorOutput, expectedWarning) {
+				t.Fatalf("the built-in catalog must not be rebuilt from a page that cannot be read: status %d: %s", status, errorOutput)
+			}
+			if _, err := os.Stat(embedded); !os.IsNotExist(err) {
+				t.Fatalf("the built-in catalog was written: %v", err)
+			}
+
+			status, _, errorOutput := runCommand(t, "", "update", "--catalog")
+			if status != 0 || !strings.Contains(errorOutput, "warning: ") || !strings.Contains(errorOutput, expectedWarning) {
+				t.Fatalf("status %d: %s", status, errorOutput)
+			}
+			after := catalog.Load()
+			if _, found := after.Setting("xiCap"); !found {
+				t.Fatal("the settings were not refreshed")
+			}
+			if len(before.Tools) == 0 || len(before.EnvVars) == 0 || !reflect.DeepEqual(after.Tools, before.Tools) || !reflect.DeepEqual(after.EnvVars, before.EnvVars) {
+				t.Fatalf("known entries were lost: %d tools and %d variables, had %d and %d", len(after.Tools), len(after.EnvVars), len(before.Tools), len(before.EnvVars))
+			}
+		})
+	}
+}
+
 func TestUpdateCheckPassesWhenTheCatalogMatchesTheDocs(t *testing.T) {
 	serveDocsFixtures(t)
 	isolateHome(t, "/bin/zsh")
