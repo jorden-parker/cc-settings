@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-16T01:22:30Z",
+ "generatedAt": "2026-12-23T09:53:47Z",
  "isSlim": true,
  "topics": [
   "Model and responses",
@@ -27,7 +27,7 @@
    "topic": "Model and responses",
    "scope": "Any file",
    "kind": "enum",
-   "summary": "Pick which model answers when Claude asks the advisor tool",
+   "summary": "The advisor is deprecated and turns off starting in January 2027. Pick which model answers when Claude asks the advisor tool",
    "typeText": "string, one of the aliases \"fable\", \"opus\", or \"sonnet\", which resolve to Claude Code's current default version of that model family, or a full model ID such as \"claude-opus-5-5\"",
    "options": [
     {
@@ -67,7 +67,7 @@
    "topic": "Model and responses",
    "scope": "Any file",
    "kind": "stringList",
-   "summary": "Restrict which models people can pick",
+   "summary": "Restrict which models users can pick",
    "typeText": "array of model aliases or IDs",
    "default": "unset, so every model is available"
   },
@@ -144,7 +144,7 @@
    "kind": "stringList",
    "summary": "Name backup models for when the primary is overloaded",
    "typeText": "array of model aliases or IDs; \"default\" expands to the default model",
-   "default": "unset, so a failed request isn't retried on another model"
+   "default": "unset"
   },
   {
    "key": "fastMode",
@@ -168,7 +168,7 @@
    "topic": "Model and responses",
    "scope": "Any file",
    "kind": "boolean",
-   "summary": "Require people to turn fast mode on each session",
+   "summary": "Require developers to turn fast mode on each session",
    "typeText": "Boolean",
    "options": [
     {
@@ -359,7 +359,7 @@
    "topic": "Permission settings",
    "scope": "Managed",
    "kind": "boolean",
-   "summary": "Make managed settings the only settings source of permission rules",
+   "summary": "Limit which permission rules from developers' settings apply",
    "typeText": "Boolean",
    "options": [
     {
@@ -417,7 +417,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Set allow, ask, and deny rules and the default permission mode",
-   "typeText": "object with allow, ask, deny, additionalDirectories, blockReadsOutsideWorkingDirectories, blockWritesOutsideWorkingDirectories, defaultMode, denyInsteadOfPrompting, disableBypassPermissionsMode, and disableAutoMode",
+   "typeText": "object with keys such as allow, ask, deny, additionalDirectories, blockReadsOutsideWorkingDirectories, blockWritesOutsideWorkingDirectories, defaultMode, denyInsteadOfPrompting, disableBypassPermissionsMode, and disableAutoMode",
    "default": "unset"
   },
   {
@@ -575,17 +575,9 @@
    "topic": "Permission settings",
    "scope": "User or managed",
    "kind": "boolean",
-   "summary": "Skip the one-time notice Claude Code shows when you first enter auto mode yourself rather than through the built-in default",
+   "summary": "Does nothing in v2.1.353 and later",
    "typeText": "Boolean",
-   "options": [
-    {
-     "value": "true"
-    },
-    {
-     "value": "false"
-    }
-   ],
-   "default": "unset, so the notice appears once"
+   "default": "unset"
   },
   {
    "key": "skipDangerousModePermissionPrompt",
@@ -696,7 +688,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Control which paths sandboxed commands can read and write",
-   "typeText": "object with allowWrite, denyWrite, denyRead, and allowRead arrays, plus the allowManagedReadPathsOnly and disabled Booleans",
+   "typeText": "object with allowWrite, denyWrite, denyRead, allowRead, and ask arrays, plus the allowManagedReadPathsOnly and disabled Booleans",
    "default": "unset, so the default read and write limits apply"
   },
   {
@@ -733,6 +725,15 @@
    "kind": "stringList",
    "summary": "Re-open reading inside a region that denyRead blocks or that's hidden by default",
    "typeText": "array of path strings, using the sandbox path prefixes",
+   "default": "unset"
+  },
+  {
+   "key": "sandbox.filesystem.ask",
+   "topic": "Sandbox settings",
+   "scope": "Any file",
+   "kind": "stringList",
+   "summary": "List paths to approve before sandboxed commands use them",
+   "typeText": "array of path strings, using the sandbox path prefixes, or objects with a path field and these optional fields:",
    "default": "unset"
   },
   {
@@ -1724,7 +1725,7 @@
      "value": "custom:<slug>"
     }
    ],
-   "default": "\"dark\""
+   "default": "\"auto\" until you finish first-run setup, which saves the theme you pick, and \"dark\" after that when no value is set"
   },
   {
    "key": "timeFormat",
@@ -1923,7 +1924,7 @@
    "kind": "string",
    "summary": "Change or hide the trailer Claude Code adds to commits",
    "typeText": "string",
-   "default": "unset, so Claude Code adds Co-Authored-By: <name> <noreply@anthropic.com>. The name is the model in use when the commit is made, such as Claude Sonnet 5. When a subagent makes the commit, the trailer names the subagent's model."
+   "default": "unset, so Claude Code adds Co-Authored-By: <name> <noreply@anthropic.com>. <name> is the model name, such as Claude Sonnet 5. When a subagent makes the commit, the trailer names the subagent's model."
   },
   {
    "key": "attribution.pr",
@@ -2556,7 +2557,7 @@
    "scope": "Any file",
    "kind": "json",
    "summary": "Configure how Claude Code creates git worktrees",
-   "typeText": "object with baseRef, symlinkDirectories, sparsePaths, and bgIsolation",
+   "typeText": "object with baseRef, symlinkDirectories, sparsePaths, bgIsolation, and location",
    "default": "unset"
   },
   {
@@ -2699,7 +2700,7 @@
    "topic": "Remote, desktop, and notifications",
    "scope": "Any file",
    "kind": "boolean",
-   "summary": "Turn off Remote Control everywhere it can start",
+   "summary": "Turn off Remote Control",
    "typeText": "Boolean",
    "options": [
     {
@@ -2716,7 +2717,7 @@
    "topic": "Remote, desktop, and notifications",
    "scope": "Managed",
    "kind": "boolean",
-   "summary": "Turn off scripts in HTML files that people open in the desktop app's SSH and WSL sessions",
+   "summary": "Turn off scripts in HTML files that developers open in the desktop app's SSH and WSL sessions",
    "typeText": "Boolean; only the JSON Boolean true takes effect",
    "options": [
     {
@@ -2929,7 +2930,7 @@
      "value": "gateway"
     }
    ],
-   "default": "unset, so people pick a login method"
+   "default": "unset, so developers pick a login method"
   },
   {
    "key": "forceLoginGatewayUrl",
@@ -2938,7 +2939,7 @@
    "kind": "string",
    "summary": "Set the gateway URL the login screen connects to",
    "typeText": "string, a full URL including the scheme",
-   "default": "unset, so the Cloud gateway screen shows an error telling people to contact their IT administrator"
+   "default": "unset, so the Cloud gateway screen shows an error telling developers to contact their IT administrator"
   },
   {
    "key": "forceLoginOrgUUID",
@@ -3009,7 +3010,7 @@
    "kind": "string",
    "summary": "Keep auto-updates from installing anything below a version",
    "typeText": "string, a version number such as \"2.1.323\"; a value that isn't a valid version is ignored",
-   "default": "unset, so updates can install any version the channel offers"
+   "default": "unset"
   },
   {
    "key": "requiredMaximumVersion",
@@ -3028,6 +3029,15 @@
    "summary": "Refuse to start on a version older than your organization requires",
    "typeText": "string, a version number such as \"2.1.150\"; a value that isn't a valid version is ignored",
    "default": "unset, so no floor applies"
+  },
+  {
+   "key": "allowMobileSimulatorToolsOutsideSandbox",
+   "topic": "Tools",
+   "scope": "Managed",
+   "kind": "boolean",
+   "summary": "Let Claude use the desktop iOS Simulator pane where managed settings require the sandbox",
+   "typeText": "Boolean; only the Boolean true takes effect, and the string \"true\" is ignored",
+   "default": "unset, so Claude's simulator tools are off where managed settings require the sandbox"
   },
   {
    "key": "browserExternalPageTools",
@@ -3078,7 +3088,7 @@
      "value": "false"
     }
    ],
-   "default": "unset, so Claude's simulator tools follow each person's settings toggle in the desktop app"
+   "default": "unset, so Claude's simulator tools follow each person's settings toggle unless another organization setting turns them off"
   },
   {
    "key": "attributionProject",
@@ -3087,7 +3097,7 @@
    "kind": "string",
    "summary": "Name the claude.ai Project your usage is reported under",
    "typeText": "string, a Project UUID or a Project ID, or a billing group on a Claude apps gateway",
-   "default": "unset, so your usage is reported under your organization's default Project, if an administrator set one with attributionProjectPolicy"
+   "default": "unset, so your usage is reported under a Project only if another source names one, such as your organization's default from attributionProjectPolicy"
   },
   {
    "key": "attributionProjectPolicy",
@@ -3120,21 +3130,9 @@
    "key": "feedbackDrafts",
    "topic": "Privacy and telemetry",
    "scope": "User or managed",
-   "kind": "enum",
-   "summary": "Control whether Claude queues feedback drafts for you to review",
-   "typeText": "string, one of \"notify\", \"quiet\", or \"off\"",
-   "options": [
-    {
-     "value": "notify"
-    },
-    {
-     "value": "quiet"
-    },
-    {
-     "value": "off"
-    }
-   ],
-   "default": "\"notify\""
+   "kind": "json",
+   "summary": "Removed on December 7, 2026, together with Claude-drafted feedback",
+   "removed": true
   },
   {
    "key": "feedbackSurveyRate",
@@ -3481,6 +3479,23 @@
    "default": "true"
   },
   {
+   "key": "showNotificationPreviews",
+   "topic": "Global config settings",
+   "scope": "Global config",
+   "kind": "boolean",
+   "summary": "Choose whether desktop notifications preview the conversation",
+   "typeText": "Boolean",
+   "options": [
+    {
+     "value": "true"
+    },
+    {
+     "value": "false"
+    }
+   ],
+   "default": "true"
+  },
+  {
    "key": "teammateDefaultModel",
    "topic": "Global config settings",
    "scope": "Global config",
@@ -3563,6 +3578,10 @@
   {
    "name": "ANTHROPIC_BETAS",
    "summary": "Comma-separated list of additional anthropic-beta header values to include in API requests."
+  },
+  {
+   "name": "ANTHROPIC_CONFIG_DIR",
+   "summary": "Override the path of the Anthropic configuration directory that contains your Anthropic profiles"
   },
   {
    "name": "ANTHROPIC_CUSTOM_HEADERS",
@@ -3777,6 +3796,10 @@
    "summary": "Set to 1 to force-enable automatic backgrounding of long-running agent tasks."
   },
   {
+   "name": "CLAUDE_AX_ANNOUNCEMENT_HOLD_MS",
+   "summary": "In screen reader mode, how many milliseconds the screen stops updating after you approve a plan."
+  },
+  {
    "name": "CLAUDE_AX_PREPARK_MS",
    "summary": "In screen reader mode, how many milliseconds Claude Code waits before it writes a new or changed line."
   },
@@ -3843,6 +3866,10 @@
   {
    "name": "CLAUDE_CODE_ATTRIBUTION_PROJECT",
    "summary": "Name the claude.ai Project your usage is reported under: its UUID or ID."
+  },
+  {
+   "name": "CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS",
+   "summary": "Milliseconds after which a foreground Bash or PowerShell command in the main conversation moves to the background, if that's sooner than the command's timeout."
   },
   {
    "name": "CLAUDE_CODE_AUTO_BACKGROUND_WORKER_CHECKIN_SECONDS",
@@ -3927,6 +3954,10 @@
   {
    "name": "CLAUDE_CODE_DEBUG_LOG_LEVEL",
    "summary": "Minimum log level written to the debug log file."
+  },
+  {
+   "name": "CLAUDE_CODE_DIM_BEHIND_DIALOGS",
+   "summary": "Set to 0 to keep the conversation at full brightness behind command dialogs such as /model in fullscreen rendering, or 1 to dim it unless CLAUDE_CODE_ACCESSIBILITY is 1."
   },
   {
    "name": "CLAUDE_CODE_DISABLE_1M_CONTEXT",
@@ -4017,6 +4048,10 @@
    "summary": "Set to 1 to skip a deferred tool call when you resume or continue with -p."
   },
   {
+   "name": "CLAUDE_CODE_DISABLE_EARLY_KEY_GUARD",
+   "summary": "When a mod's pane fills the terminal, a prompt that asks you a question over it ignores most keys until you pause typing, except in screen reader mode."
+  },
+  {
    "name": "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
    "summary": "Set to 1 to strip pre-release anthropic-beta request headers, the body fields that pair with them, and beta tool-schema fields such as defer_loading and eager_input_streaming from API requests."
   },
@@ -4053,8 +4088,16 @@
    "summary": "Set to 1 to stop Claude Code from reading scripts passed to a shell with -c, such as bash -c 'rm -rf ~', for critical-path removals."
   },
   {
+   "name": "CLAUDE_CODE_DISABLE_IN_PROCESS_SHELL_READS",
+   "summary": "Set to 1 to run read-only Bash commands on Windows in Git Bash rather than inside Claude Code."
+  },
+  {
    "name": "CLAUDE_CODE_DISABLE_LEGACY_MODEL_REMAP",
    "summary": "Set to 1 to prevent automatic remapping of Opus 4 and Opus 4.1 to the current Opus version on the Anthropic API."
+  },
+  {
+   "name": "CLAUDE_CODE_DISABLE_LOOPED_CROSS_CERT_DROP",
+   "summary": "Set to 1 to stop Claude Code from dropping system store cross-certificates that certify each other in a loop, for a server whose private CA needs one of them."
   },
   {
    "name": "CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND",
@@ -4062,7 +4105,7 @@
   },
   {
    "name": "CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK",
-   "summary": "Set to 1 to stop Claude Code on Amazon Bedrock and Google Cloud's Agent Platform from switching to an older model when your account loses access to a session's model mid-session; the refused request fails at once instead."
+   "summary": "Set to 1 to stop Claude Code from switching to a model that it picks when your provider refuses the session's model."
   },
   {
    "name": "CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT",
@@ -4079,6 +4122,10 @@
   {
    "name": "CLAUDE_CODE_DISABLE_MTLS_RELOAD_ON_STALE_CONNECTION",
    "summary": "Set to 1 to stop Claude Code from re-reading the mTLS client certificate and key when an API request fails with a connection-level error, such as a connection reset or a TLS handshake error."
+  },
+  {
+   "name": "CLAUDE_CODE_DISABLE_NESTED_SESSION_ID",
+   "summary": "Set to 1 in a self-hosted runner's environment so that a claude -p run started inside a session uses that session's ID and transcript instead of its own."
   },
   {
    "name": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
@@ -4197,6 +4244,10 @@
    "summary": "Set to 1 to add session_state_changed messages, which carry the session's state, to the message stream."
   },
   {
+   "name": "CLAUDE_CODE_EMIT_STARTUP_TIMING",
+   "summary": "Set to 1 to add a startup_timing object with per-phase startup durations to the first init message."
+  },
+  {
    "name": "CLAUDE_CODE_ENABLE_AUTO_MODE",
    "summary": "Accepted for compatibility with older releases and has no effect."
   },
@@ -4213,6 +4264,10 @@
    "summary": "Set to 1 to start a CLI session with Chrome integration on, or 0 to start with it off."
   },
   {
+   "name": "CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR",
+   "summary": "Set to 1 in your shell, user settings, or managed settings to keep using the deprecated advisor tool after it turns off."
+  },
+  {
    "name": "CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL",
    "summary": "Set to 1 to route the \"How is Claude doing?\" session quality survey to your own OpenTelemetry collector when Anthropic-bound nonessential traffic is blocked."
   },
@@ -4222,7 +4277,7 @@
   },
   {
    "name": "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY",
-   "summary": "Set to 1 to populate the /model picker from your gateway's /v1/models endpoint when ANTHROPIC_BASE_URL points at an Anthropic-compatible gateway such as LiteLLM, Kong, or an internal proxy."
+   "summary": "Set to 1 to populate the /model picker from your gateway's /v1/models endpoint when ANTHROPIC_BASE_URL points at an Anthropic-compatible gateway."
   },
   {
    "name": "CLAUDE_CODE_ENABLE_OPUS_4_7_FAST_MODE",
@@ -4274,7 +4329,7 @@
   },
   {
    "name": "CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS",
-   "summary": "Override the default token limit for file reads, which is 25,000 tokens."
+   "summary": "Override the default token limit for file reads, which is at least 25,000 tokens."
   },
   {
    "name": "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE",
@@ -4333,6 +4388,10 @@
    "summary": "How many minutes background work can keep an active goal waiting before Claude Code asks Claude to check on it."
   },
   {
+   "name": "CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS",
+   "summary": "Comma-separated hosts besides Google's that Claude Code accepts in your Google Cloud credential file, each as host or host:port."
+  },
+  {
    "name": "CLAUDE_CODE_GZIP_REQUEST_BODIES",
    "summary": "Set to 0 to turn off gzip compression of Claude API, telemetry, and artifact publish request bodies sent to api.anthropic.com."
   },
@@ -4366,7 +4425,7 @@
   },
   {
    "name": "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS",
-   "summary": "How many subagents can be running in one session before the Agent tool refuses to spawn another (default: at least 20)."
+   "summary": "How many subagents can be running in one session before the Agent tool refuses to spawn another."
   },
   {
    "name": "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
@@ -4415,6 +4474,10 @@
   {
    "name": "CLAUDE_CODE_MCP_STARTUP_WAIT_MS",
    "summary": "How long in milliseconds the first turn of a non-interactive session waits for MCP servers that are still connecting, in place of the default first-turn wait."
+  },
+  {
+   "name": "CLAUDE_CODE_MCP_TOOL_DISCOVERY",
+   "summary": "Set to 1 to tell most MCP servers when tool search or Code Mode is on, with com.anthropic/tool-search and com.anthropic/code-mode keys in the _meta of tools/list requests."
   },
   {
    "name": "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT",
@@ -4614,7 +4677,7 @@
   },
   {
    "name": "CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS",
-   "summary": "Maximum time in milliseconds that each API request spends waiting out 429 and 529 errors when CLAUDE_CODE_RETRY_WATCHDOG is set."
+   "summary": "Maximum time in milliseconds that each API request spends waiting out 429 and 529 capacity errors when CLAUDE_CODE_RETRY_WATCHDOG is set."
   },
   {
    "name": "CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS",
@@ -4634,7 +4697,7 @@
   },
   {
    "name": "CLAUDE_CODE_SEND_FEEDBACK",
-   "summary": "Set to 0 to turn off Claude-drafted feedback for a session."
+   "summary": "Removed on December 7, 2026, together with the Claude-drafted feedback it controlled"
   },
   {
    "name": "CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS",
@@ -4651,6 +4714,10 @@
   {
    "name": "CLAUDE_CODE_SHELL_PREFIX",
    "summary": "Command prefix that wraps shell commands Claude Code spawns: Bash tool calls, hook commands, status line commands, and stdio MCP server startup commands."
+  },
+  {
+   "name": "CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS",
+   "summary": "Set to 1 to show invisible characters in Claude's replies and command output as codes such as <U+200B>, or 0 to leave them invisible."
   },
   {
    "name": "CLAUDE_CODE_SIMPLE",
@@ -4758,7 +4825,7 @@
   },
   {
    "name": "CLAUDE_CODE_SYNC_SKILLS_WAIT_TIMEOUT_MS",
-   "summary": "Timeout in milliseconds for the first query to wait for the initial skill list when CLAUDE_CODE_SYNC_SKILLS is set (default: 5000)."
+   "summary": "Timeout in milliseconds for the skill list wait that CLAUDE_CODE_SYNC_SKILLS describes (default: 5000)."
   },
   {
    "name": "CLAUDE_CODE_SYNTAX_HIGHLIGHT",
@@ -4839,6 +4906,10 @@
   {
    "name": "CLAUDE_CODE_WEBFETCH_SILENCE_MS",
    "summary": "Upper bound in milliseconds on how long WebFetch waits with no data arriving before the fetch fails with a message such as No data for 30s."
+  },
+  {
+   "name": "CLAUDE_CODE_WEB_SEARCH_MODEL",
+   "summary": "Model that runs WebSearch searches and summarizes the results in local sessions: an alias such as sonnet, a full model ID, or inherit for the model that requested the search."
   },
   {
    "name": "CLAUDE_CODE_WEB_SEARCH_REFILLS_PER_HOUR",
@@ -5062,7 +5133,7 @@
   },
   {
    "name": "MAX_THINKING_TOKENS",
-   "summary": "Fixed token budget for extended thinking."
+   "summary": "Fixed token budget for extended thinking on models that aren't using adaptive reasoning."
   },
   {
    "name": "MCP_CLIENT_SECRET",
@@ -5098,7 +5169,7 @@
   },
   {
    "name": "MCP_PROTOCOL_NEGOTIATION",
-   "summary": "On the v2 MCP client runtime only, controls whether Claude Code probes servers for MCP protocol revision 2026-07-28."
+   "summary": "On the v2 MCP client runtime outside compatibility mode, controls whether Claude Code probes servers for MCP protocol revision 2026-07-28."
   },
   {
    "name": "MCP_REMOTE_SERVER_CONNECTION_BATCH_SIZE",
@@ -5106,7 +5177,7 @@
   },
   {
    "name": "MCP_SDK_GENERATION",
-   "summary": "Pin which MCP client runtime this process connects to MCP servers with: v1, built on MCP TypeScript SDK 1.x, or v2, built on MCP TypeScript SDK 2.0."
+   "summary": "Set v1 to keep every MCP server on the earlier handshake, without MCP tasks and with weaker MCP OAuth sign-in checks."
   },
   {
    "name": "MCP_SERVER_CONNECTION_BATCH_SIZE",
@@ -5146,7 +5217,7 @@
   },
   {
    "name": "OTEL_LOG_TOOL_DETAILS",
-   "summary": "Set to 1 to include tool input arguments; MCP server names; user-authored workflow names; raw error strings on tool failures; the refusal category on api_refusal events; real agent, skill, plugin, and MCP server names on cost and token metrics; and other tool details in OpenTelemetry metrics, traces, and logs."
+   "summary": "Set to 1 to include tool input arguments, MCP server names, user-authored workflow names, and raw tool error strings in OpenTelemetry traces and logs."
   },
   {
    "name": "OTEL_LOG_USER_PROMPTS",
@@ -5166,7 +5237,7 @@
   },
   {
    "name": "OTEL_METRICS_INCLUDE_RESOURCE_ATTRIBUTES",
-   "summary": "As of v2.1.161, Claude Code attaches OTEL_RESOURCE_ATTRIBUTES keys to metric datapoint labels."
+   "summary": "Claude Code attaches OTEL_RESOURCE_ATTRIBUTES keys to metric datapoint labels."
   },
   {
    "name": "OTEL_METRICS_INCLUDE_SESSION_ID",
@@ -5249,6 +5320,14 @@
    "summary": "Override region for Claude Sonnet 5.5 when using Google Cloud's Agent Platform."
   },
   {
+   "name": "VERTEX_REGION_CLAUDE_5_6_OPUS",
+   "summary": "Override region for Claude Opus 5.6 when using Google Cloud's Agent Platform."
+  },
+  {
+   "name": "VERTEX_REGION_CLAUDE_5_6_SONNET",
+   "summary": "Override region for Claude Sonnet 5.6 when using Google Cloud's Agent Platform."
+  },
+  {
    "name": "VERTEX_REGION_CLAUDE_5_OPUS",
    "summary": "Override region for Claude Opus 5 when using Google Cloud's Agent Platform"
   },
@@ -5280,279 +5359,245 @@
  "tools": [
   {
    "name": "Agent",
-   "summary": "Spawns a subagent with its own context window to handle a task.",
-   "permission": "No"
+   "summary": "Spawns a subagent with its own context window to handle a task."
   },
   {
    "name": "Artifact",
-   "summary": "Publishes an HTML or Markdown file to claude.ai as an artifact: a private, interactive page.",
-   "permission": "Yes"
+   "summary": "Publishes an HTML file to claude.ai as an artifact: a private, interactive page."
   },
   {
    "name": "AskUserQuestion",
-   "summary": "Asks multiple-choice questions to gather requirements or clarify ambiguity.",
-   "permission": "No"
+   "summary": "Asks multiple-choice questions to gather requirements or clarify ambiguity."
   },
   {
    "name": "Bash",
-   "summary": "Executes shell commands in your environment.",
-   "permission": "Yes"
+   "summary": "Executes shell commands in your environment."
+  },
+  {
+   "name": "CodeHost",
+   "summary": "Posts a comment, resolves a thread, or re-runs a failed GitLab or Azure DevOps check, under your name."
   },
   {
    "name": "CronCreate",
-   "summary": "Schedules a recurring or one-shot prompt within the current session.",
-   "permission": "No"
+   "summary": "Schedules a recurring or one-shot prompt within the current session."
   },
   {
    "name": "CronDelete",
-   "summary": "Cancels a session-scoped scheduled task by ID",
-   "permission": "No"
+   "summary": "Cancels a session-scoped scheduled task by ID"
   },
   {
    "name": "CronList",
-   "summary": "Lists all session-scoped scheduled tasks",
-   "permission": "No"
+   "summary": "Lists all session-scoped scheduled tasks"
   },
   {
    "name": "Edit",
-   "summary": "Makes targeted edits to specific files.",
-   "permission": "Yes"
+   "summary": "Makes targeted edits to specific files."
   },
   {
    "name": "EndConversation",
-   "summary": "Ends the session, in rare cases of sustained abusive input or when you ask Claude to end the session and then confirm.",
-   "permission": "No"
+   "summary": "Ends the session, in rare cases of sustained abusive input or when you ask Claude to end the session and then confirm."
   },
   {
    "name": "EnterPlanMode",
-   "summary": "Has Claude design an approach before coding, in plan mode or a sidebar",
-   "permission": "No"
+   "summary": "Has Claude design an approach before coding, in plan mode or a sidebar"
   },
   {
    "name": "EnterWorktree",
-   "summary": "Creates an isolated git worktree and switches into it, or switches into an existing worktree.",
-   "permission": "Some worktrees"
+   "summary": "Creates an isolated git worktree and switches into it, or switches into an existing worktree."
   },
   {
    "name": "ExitPlanMode",
-   "summary": "Presents a plan for approval and exits plan mode",
-   "permission": "Yes"
+   "summary": "Presents a plan for approval and exits plan mode"
   },
   {
    "name": "ExitWorktree",
-   "summary": "Exits a worktree session and returns to the original directory.",
-   "permission": "Yes on v2.1.327 or later, to remove a worktree when Claude Code can't check it or finds work at risk, such as unpushed commits or files that git status lists"
+   "summary": "Exits a worktree session, keeps or removes the worktree, and returns to the original directory."
   },
   {
    "name": "Glob",
-   "summary": "Finds files based on pattern matching.",
-   "permission": "No"
+   "summary": "Finds files based on pattern matching."
   },
   {
    "name": "Grep",
-   "summary": "Searches for patterns in file contents.",
-   "permission": "No"
+   "summary": "Searches for patterns in file contents."
   },
   {
    "name": "ListAgents",
-   "summary": "Lists the agents Claude can message with SendMessage: subagents in the session, agent team teammates, your other local Claude Code sessions, and, while this session is connected to Remote Control, your cloud sessions and your Remote Control sessions on other machines.",
-   "permission": "No"
+   "summary": "Lists the agents and sessions Claude can message with SendMessage."
+  },
+  {
+   "name": "ListConnectors",
+   "summary": "Lists installed claude.ai connectors."
   },
   {
    "name": "ListMcpResourcesTool",
-   "summary": "Lists resources exposed by connected MCP servers, leaving out MCP Apps UI resources, which are pages for a host application to render",
-   "permission": "No"
+   "summary": "Lists resources exposed by connected MCP servers."
   },
   {
    "name": "ListPlugins",
-   "summary": "Lists the plugins enabled for your claude.ai account.",
-   "permission": "No"
+   "summary": "Lists the plugins enabled for your claude.ai account."
   },
   {
    "name": "ListSkills",
-   "summary": "Lists the skills enabled for your claude.ai account.",
-   "permission": "No"
+   "summary": "Lists the skills enabled for your claude.ai account."
   },
   {
    "name": "LSP",
-   "summary": "Code intelligence via language servers: jump to definitions, find references, report type errors and warnings.",
-   "permission": "No"
+   "summary": "Code intelligence via language servers: jump to definitions, find references, report type errors and warnings."
   },
   {
    "name": "McpEvents",
-   "summary": "Lists the events that connected MCP servers offer and subscribes to one.",
-   "permission": "Some actions"
+   "summary": "Lists the events that connected MCP servers offer and subscribes to one."
   },
   {
    "name": "Monitor",
-   "summary": "Runs a command in the background and feeds each output line back to Claude, so it can react to log entries, file changes, or polled status mid-conversation.",
-   "permission": "Yes"
+   "summary": "Runs a command in the background and feeds each output line back to Claude, so it can react to log entries, file changes, or polled status mid-conversation."
   },
   {
    "name": "NotebookEdit",
-   "summary": "Modifies Jupyter notebook cells.",
-   "permission": "Yes"
+   "summary": "Modifies Jupyter notebook cells."
   },
   {
    "name": "PowerShell",
-   "summary": "Executes PowerShell commands natively.",
-   "permission": "Yes"
+   "summary": "Executes PowerShell commands natively."
   },
   {
    "name": "propose_skills",
-   "summary": "Shows a card of proposed skills for you to review and save to your claude.ai account.",
-   "permission": "No"
+   "summary": "Shows a card of proposed skills for you to review and save to your claude.ai account."
   },
   {
    "name": "PushNotification",
-   "summary": "Sends a desktop notification from a local session, and a phone push with Remote Control or in a cloud session.",
-   "permission": "No"
+   "summary": "Sends a desktop notification from a local session, and a phone push with Remote Control or in a cloud session."
   },
   {
    "name": "Read",
-   "summary": "Reads the contents of files.",
-   "permission": "No"
+   "summary": "Reads the contents of files."
   },
   {
    "name": "ReadMcpResourceTool",
-   "summary": "Reads a specific MCP resource by URI",
-   "permission": "No"
+   "summary": "Reads a specific MCP resource by URI"
+  },
+  {
+   "name": "ReadNotifications",
+   "summary": "Reads MCP events and the notifications queued for a cloud or Remote Control session"
   },
   {
    "name": "RemoteTrigger",
-   "summary": "Creates, updates, runs, and lists cloud scheduled tasks, formerly routines, on claude.ai.",
-   "permission": "Some actions"
+   "summary": "Creates, updates, runs, and lists cloud scheduled tasks, formerly routines, on claude.ai."
   },
   {
    "name": "REPL",
-   "summary": "Runs the JavaScript that Claude writes in Code Mode.",
-   "permission": "No"
+   "summary": "Runs the JavaScript that Claude writes in Code Mode."
   },
   {
    "name": "ReportFindings",
-   "summary": "Reports code-review findings as a structured list, with a file, summary, and failure scenario per finding, so Claude Code can render them.",
-   "permission": "No"
+   "summary": "Reports code-review findings as a structured list, with a file, summary, and failure scenario per finding, so Claude Code can render them."
   },
   {
    "name": "ScheduleWakeup",
-   "summary": "Reschedules the next iteration of a self-paced /loop.",
-   "permission": "No"
+   "summary": "Reschedules the next iteration of a self-paced /loop."
+  },
+  {
+   "name": "SearchMcpRegistry",
+   "summary": "Searches for claude.ai connectors by keyword."
   },
   {
    "name": "SearchPlugins",
-   "summary": "Searches your claude.ai plugin catalog.",
-   "permission": "No"
+   "summary": "Searches your claude.ai plugin catalog."
   },
   {
    "name": "SearchSkills",
-   "summary": "Searches claude.ai skills.",
-   "permission": "No"
+   "summary": "Searches claude.ai skills."
   },
   {
    "name": "SendFeedback",
-   "summary": "Drafts a feedback report about Claude Code, covering a product problem or Claude's own behavior in the session, and queues it on your machine for you to review.",
-   "permission": "No"
+   "summary": "Removed on December 7, 2026.",
+   "removed": true
   },
   {
    "name": "SendMessage",
-   "summary": "Sends a message to another agent: an agent team teammate, a subagent it resumes by agent ID or name, or one of your other Claude Code sessions, on this machine or beyond it.",
-   "permission": "No"
+   "summary": "Sends a message to an agent team teammate, a subagent that Claude resumes by agent ID or name, or one of your other Claude Code sessions."
   },
   {
    "name": "SendUserFile",
-   "summary": "Sends files from the session to you with an optional caption, so a generated report, diagram, screenshot, or built artifact reaches your device instead of only being mentioned in the transcript.",
-   "permission": "No"
+   "summary": "Delivers files from the session, such as a generated report, diagram, or screenshot, to the Claude app with an optional caption."
   },
   {
    "name": "ShareOnboardingGuide",
-   "summary": "Uploads ONBOARDING.md and returns a share link teammates can open in Claude Code.",
-   "permission": "No"
+   "summary": "Uploads ONBOARDING.md and returns a share link teammates can open in Claude Code."
   },
   {
    "name": "Skill",
-   "summary": "Executes a skill within the main conversation.",
-   "permission": "Some skills"
+   "summary": "Executes a skill."
   },
   {
    "name": "SubagentHandback",
-   "summary": "Delivers a subagent's final report to whichever conversation receives that subagent's result.",
-   "permission": "No"
+   "summary": "Delivers a subagent's final report to whichever conversation receives that subagent's result."
+  },
+  {
+   "name": "SuggestConnectors",
+   "summary": "Suggests connectors from SearchMcpRegistry results."
   },
   {
    "name": "SuggestPluginInstall",
-   "summary": "Shows a card of suggested plugins you can add.",
-   "permission": "No"
+   "summary": "Shows a card of suggested plugins you can add."
   },
   {
    "name": "SuggestSkills",
-   "summary": "Shows a card of claude.ai skills you can add.",
-   "permission": "No"
+   "summary": "Shows a card of claude.ai skills you can add."
   },
   {
    "name": "TaskCreate",
-   "summary": "Creates a new task in the task list.",
-   "permission": "No"
+   "summary": "Creates a new task in the task list."
   },
   {
    "name": "TaskGet",
-   "summary": "Retrieves full details for a specific task.",
-   "permission": "No"
+   "summary": "Retrieves details for a specific task."
   },
   {
    "name": "TaskList",
-   "summary": "Lists all tasks with their current status.",
-   "permission": "No"
+   "summary": "Lists all tasks with their current status."
   },
   {
    "name": "TaskOutput",
    "summary": "Removed in v2.1.277.",
-   "permission": "No",
    "removed": true
   },
   {
    "name": "TaskStop",
-   "summary": "Stops a running background task by ID.",
-   "permission": "No"
+   "summary": "Stops a running background task by ID."
   },
   {
    "name": "TaskUpdate",
-   "summary": "Updates task status, dependencies, details, or deletes tasks.",
-   "permission": "No"
+   "summary": "Updates task status, dependencies, details, or deletes tasks."
   },
   {
    "name": "TodoWrite",
-   "summary": "Manages the session task checklist.",
-   "permission": "No"
+   "summary": "Manages the session task checklist."
   },
   {
    "name": "ToolSearch",
-   "summary": "Searches for and loads deferred tools when tool search is enabled",
-   "permission": "No"
+   "summary": "Searches for and loads deferred tools when tool search is enabled"
   },
   {
    "name": "WaitForMcpServers",
-   "summary": "Waits for one or more MCP servers that are still connecting in the background, so a request can use their tools without restarting the session.",
-   "permission": "No"
+   "summary": "Waits for one or more MCP servers that are still connecting in the background, so a request can use their tools without restarting the session."
   },
   {
    "name": "WebFetch",
-   "summary": "Fetches content from a specified URL.",
-   "permission": "Yes"
+   "summary": "Fetches content from a specified URL."
   },
   {
    "name": "WebSearch",
-   "summary": "Performs web searches.",
-   "permission": "Yes"
+   "summary": "Performs web searches."
   },
   {
    "name": "Workflow",
-   "summary": "Runs a dynamic workflow: a script that orchestrates many subagents in the background and returns one consolidated result",
-   "permission": "Yes"
+   "summary": "Runs a dynamic workflow: a script that orchestrates many subagents in the background and returns one consolidated result"
   },
   {
    "name": "Write",
-   "summary": "Creates or overwrites files.",
-   "permission": "Yes"
+   "summary": "Creates or overwrites files."
   }
  ]
 }
