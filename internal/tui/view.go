@@ -50,6 +50,18 @@ func wrap(text string, width int) string {
 	return ansi.Wrap(text, width, "")
 }
 
+func wrapItems(items []string, width int) []string {
+	var lines []string
+	for _, item := range items {
+		if last := len(lines) - 1; last >= 0 && ansi.StringWidth(lines[last]+" · "+item) <= width {
+			lines[last] += " · " + item
+			continue
+		}
+		lines = append(lines, item)
+	}
+	return lines
+}
+
 func wrapIndented(firstLinePrefix, text string, width int) []string {
 	indent := strings.Repeat(" ", ansi.StringWidth(firstLinePrefix))
 	lines := strings.Split(wrap(text, width-len(indent)), "\n")
@@ -92,8 +104,8 @@ func (m *Model) render() string {
 	width, height := max(m.width, 24), max(m.height, 8)
 	bodyHeight := height - 4
 	var preview []string
-	if m.showingBuilder() {
-		preview = m.builder.previewLines(width)
+	if _, showsHelp := m.editor.(*helpEditor); m.showingBuilder() && !showsHelp {
+		preview = m.builder.previewLines(width, m.focus == focusRows)
 		preview = fitLines(preview, width, min(len(preview), bodyHeight/2))
 		bodyHeight -= len(preview)
 	}
@@ -207,7 +219,7 @@ func (m *Model) hintLine() string {
 	case m.focus == focusSidebar:
 		return "↑↓ section · enter open · " + m.scopeHint() + "/ search · b status line · ctrl+s save · ? help · q quit"
 	case m.showingBuilder():
-		return "a add · / search segments · d delete · enter style · c colour · i install · ctrl+s save · ? help"
+		return "a add · d delete · enter edit · u undo · i install · ctrl+s save · ? all keys"
 	}
 	return "enter edit · e JSON · x unset · u revert · " + m.scopeHint() + "/ search · ctrl+s save · ? help · q quit"
 }

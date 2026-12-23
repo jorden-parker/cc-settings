@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -45,6 +46,9 @@ type builder struct {
 	padding         int
 	refreshInterval int
 	installDraft    bool
+	saved           statusline.Config
+	recorded        layoutSnapshot
+	history         []layoutSnapshot
 	gitResults      map[string]gitResult
 	transcriptPath  string
 	transcriptTime  time.Time
@@ -68,10 +72,7 @@ func (b *builder) adopt(source *builder) {
 	if b == source {
 		return
 	}
-	b.config = statusline.Config{Separator: source.config.Separator}
-	for _, line := range source.config.Lines {
-		b.config.Lines = append(b.config.Lines, append([]statusline.Segment{}, line...))
-	}
+	b.config = cloneConfig(source.config)
 	b.padding, b.refreshInterval = source.padding, source.refreshInterval
 	b.dirty = true
 	b.clampSelection()
@@ -83,6 +84,8 @@ func newBuilder(options StatusLineOptions, store *settings.Store, fileScope sett
 	if len(built.config.Lines) == 0 {
 		built.config.Lines = [][]statusline.Segment{{}}
 	}
+	built.saved = cloneConfig(built.config)
+	built.recorded = built.snapshot()
 	if value, _, found := built.settingInEffect([]string{"statusLine", "padding"}); found {
 		built.padding = numberOf(value)
 	}
@@ -392,46 +395,42 @@ func (b *builder) moveSelectedToLine(offset int) {
 	b.dirty = true
 }
 
-func cycle(choices []string, current string) string {
-	for index, choice := range choices {
-		if choice == current {
-			return choices[(index+1)%len(choices)]
-		}
+func stepped(choices []string, current string, offset int) string {
+	index := slices.Index(choices, current)
+	if index < 0 {
+		return choices[0]
 	}
-	return choices[0]
+	return choices[(index+offset+len(choices))%len(choices)]
 }
 
-func (b *builder) cycleStyle() {
+func (b *builder) stepStyle(offset int) {
 	segment := b.selected()
 	if segment == nil {
 		return
 	}
-	kind, known := statusline.KindNamed(segment.Kind)
-	if !known || len(kind.Styles) < 2 {
+	names := styleNames(*segment)
+	if len(names) < 2 {
 		return
 	}
-	names := make([]string, len(kind.Styles))
-	for index, style := range kind.Styles {
-		names[index] = style.Name
-	}
-	segment.Style = cycle(names, segment.Style)
+	segment.Style = stepped(names, segment.Style, offset)
 	b.dirty = true
 }
 
-func (b *builder) cycleColor() {
+func (b *builder) stepColor(offset int) {
 	segment := b.selected()
 	if segment == nil {
 		return
 	}
-	kind, _ := statusline.KindNamed(segment.Kind)
-	var choices []string
-	for _, name := range statusline.ColorNames {
-		if name == "auto" && !kind.AutoColor {
-			continue
-		}
-		choices = append(choices, name)
+	segment.Color = stepped(colorChoices(*segment), segment.Color, offset)
+	b.dirty = true
+}
+
+func (b *builder) toggleBold() {
+	segment := b.selected()
+	if segment == nil {
+		return
 	}
-	segment.Color = cycle(choices, segment.Color)
+	segment.Bold = !segment.Bold
 	b.dirty = true
 }
 
@@ -457,7 +456,7 @@ func (b *builder) kindPicker(startSearching bool) editor {
 		}
 		b.insert(segment)
 		if segment.Kind == "text" {
-			return b.textInput("Text to show", func(target *statusline.Segment, text string) { target.Text = text })
+			return b.customTextInput(nil)
 		}
 		return nil
 	}}
@@ -465,55 +464,24 @@ func (b *builder) kindPicker(startSearching bool) editor {
 	return picker
 }
 
-func (b *builder) stylePicker(m *Model) editor {
-	segment := b.selected()
-	if segment == nil {
-		return nil
-	}
-	kind, known := statusline.KindNamed(segment.Kind)
-	if !known {
-		m.complain("This version does not know the %q segment, so it has no styles to offer.", segment.Kind)
-		return nil
-	}
-	if len(kind.Styles) < 2 {
-		m.say("%s has a single style.", kind.Title)
-		return nil
-	}
-	options := make([]pickerOption, len(kind.Styles))
-	chosen := 0
-	for index, style := range kind.Styles {
-		styled := *segment
-		styled.Style = style.Name
-		options[index] = pickerOption{label: style.Title, description: b.valueNowDescription(styled)}
-		if style.Name == segment.Style {
-			chosen = index
-		}
-	}
-	return &pickerEditor{heading: "Style of " + kind.Title, options: options, cursor: chosen, choose: func(m *Model, index int) editor {
-		if target := b.selected(); target != nil {
-			target.Style = kind.Styles[index].Name
-			b.dirty = true
-		}
-		return nil
-	}}
-}
-
-func (b *builder) textInput(heading string, assign func(target *statusline.Segment, text string)) editor {
-	initial := ""
-	if segment := b.selected(); segment != nil {
-		if strings.HasPrefix(heading, "Prefix") {
-			initial = segment.Prefix
-		} else {
-			initial = segment.Text
-		}
-	}
-	return newInputEditor(heading, "Spaces count. Leave empty and press enter to clear.", initial, func(m *Model, text string) (editor, error) {
+func (b *builder) segmentInput(heading, initial string, returnTo editor, assign func(target *statusline.Segment, text string)) editor {
+	input := newInputEditor(heading, "Spaces count. Leave empty and press enter to clear.", initial, func(m *Model, text string) (editor, error) {
 		if segment := b.selected(); segment != nil {
 			assign(segment, text)
 			b.dirty = true
 		}
-		return nil, nil
+		return returnTo, nil
 	})
+	input.returnTo = returnTo
+	return input
+}
+
+func (b *builder) customTextInput(returnTo editor) editor {
+	return b.segmentInput("Text to show", b.selected().Text, returnTo, func(target *statusline.Segment, text string) { target.Text = text })
+}
+
+func (b *builder) prefixInput(returnTo editor) editor {
+	return b.segmentInput("Prefix shown before the value, such as an icon or a label", b.selected().Prefix, returnTo, func(target *statusline.Segment, text string) { target.Prefix = text })
 }
 
 func (b *builder) handleKey(m *Model, name string) tea.Cmd {
@@ -549,30 +517,25 @@ func (b *builder) handleKey(m *Model, name string) tea.Cmd {
 		b.segment = 0
 		b.dirty = true
 	case "s":
-		b.cycleStyle()
+		b.stepStyle(1)
 	case "enter":
-		if segment := b.selected(); segment != nil && segment.Kind == "text" {
-			m.editor = b.textInput("Text to show", func(target *statusline.Segment, text string) { target.Text = text })
-		} else {
-			m.editor = b.stylePicker(m)
+		if b.selected() != nil {
+			m.editor = &segmentEditor{builder: b}
 		}
 	case "c":
-		b.cycleColor()
+		b.stepColor(1)
 	case "B":
-		if segment := b.selected(); segment != nil {
-			segment.Bold = !segment.Bold
-			b.dirty = true
-		}
+		b.toggleBold()
+	case "u":
+		b.undo(m)
 	case "p":
 		if b.selected() != nil {
-			m.editor = b.textInput("Prefix shown before the value, such as an icon or a label", func(target *statusline.Segment, text string) { target.Prefix = text })
+			m.editor = b.prefixInput(nil)
 		}
 	case "S":
-		current := b.config.Separator
-		if current == "" {
-			current = statusline.DefaultSeparator
-		}
-		b.config.Separator = cycle(statusline.SeparatorChoices, current)
+		m.editor = b.separatorPicker()
+	case "v":
+		b.config.VerticalPadding = (len(b.config.BlankRows()) + 1) % (statusline.MaxVerticalPadding + 1)
 		b.dirty = true
 	case "D":
 		b.cycleSource()
@@ -664,6 +627,7 @@ func (b *builder) saveLayout() error {
 		return err
 	}
 	b.dirty = false
+	b.saved = cloneConfig(b.config)
 	return nil
 }
 
@@ -690,28 +654,37 @@ func droppedSegmentLabel(segment statusline.Segment) string {
 	if segment.Kind == "text" {
 		return strconv.Quote(segment.Text)
 	}
-	kind, _ := statusline.KindNamed(segment.Kind)
-	return kind.Title
+	return segmentTitle(segment)
 }
 
-func (b *builder) previewLines(terminalWidth int) []string {
+func (b *builder) previewLines(terminalWidth int, marksSelection bool) []string {
 	contentWidth := statusline.MaxWidthFromColumns(strconv.Itoa(terminalWidth), b.padding)
-	rendered, dropped := statusline.RenderReportingDropped(b.config, b.payload, b.environment(contentWidth))
+	fitted := statusline.Fit(b.config, b.payload, b.environment(contentWidth))
 	title := fmt.Sprintf("─ Preview · %d columns wide · padding %d ", terminalWidth, b.padding)
 	lines := []string{styleDim.Render(title + strings.Repeat("─", max(0, terminalWidth-statusline.DisplayWidth(title))))}
-	if rendered == "" {
+	if len(fitted.Lines) == 0 {
 		return append(lines, styleDim.Render("  (nothing to show: every segment is hidden with this data)"))
 	}
 	indent := strings.Repeat(" ", statusline.BuiltInSpacing+b.padding)
-	for _, previewLine := range strings.Split(rendered, "\n") {
+	blankRows := b.config.BlankRows()
+	lines = append(lines, blankRows...)
+	for _, line := range fitted.Lines {
+		text := line.Text
 		if contentWidth > 0 {
-			previewLine = truncate(previewLine, contentWidth)
+			text = truncate(text, contentWidth)
 		}
-		lines = append(lines, indent+previewLine)
+		lines = append(lines, indent+text)
+		for _, shown := range line.Shown {
+			if marksSelection && line.Index == b.line && shown.Index == b.segment {
+				width := min(shown.Width, statusline.DisplayWidth(text)-shown.Start)
+				lines = append(lines, indent+strings.Repeat(" ", shown.Start)+styleAccent.Render(strings.Repeat("▔", width)))
+			}
+		}
 	}
-	if len(dropped) > 0 {
-		labels := make([]string, len(dropped))
-		for index, segment := range dropped {
+	lines = append(lines, blankRows...)
+	if len(fitted.Dropped) > 0 {
+		labels := make([]string, len(fitted.Dropped))
+		for index, segment := range fitted.Dropped {
 			labels[index] = droppedSegmentLabel(segment)
 		}
 		lines = append(lines, styleWarn.Render("Doesn't fit: "+strings.Join(labels, ", ")))
@@ -729,11 +702,15 @@ func (b *builder) view(m *Model, width, height int) string {
 		lines = append(lines, labelStyle.Render(labelLine))
 	}
 	lines = append(lines, "")
-	separator := b.config.Separator
-	if separator == "" {
-		separator = statusline.DefaultSeparator
+	const layoutHeading = "Layout   "
+	layoutOptions := wrapItems([]string{fmt.Sprintf("separator %q (S)", b.separatorInUse()), fmt.Sprintf("vertical padding %d (v)", len(b.config.BlankRows())), "dimmed: no data now"}, width-len(layoutHeading))
+	for index, optionLine := range layoutOptions {
+		heading := strings.Repeat(" ", len(layoutHeading))
+		if index == 0 {
+			heading = styleHeading.Render(layoutHeading)
+		}
+		lines = append(lines, heading+styleDim.Render(optionLine))
 	}
-	lines = append(lines, styleHeading.Render("Layout")+styleDim.Render(fmt.Sprintf("   separator %q · dimmed segments have no data right now", separator)))
 	for lineIndex, line := range b.config.Lines {
 		lines = append(lines, b.layoutLines(lineIndex, line, width, m.focus == focusRows)...)
 	}
@@ -744,21 +721,24 @@ func (b *builder) view(m *Model, width, height int) string {
 	if b.refreshInterval > 0 {
 		refresh = fmt.Sprintf("events and every %ds", b.refreshInterval)
 	}
-	lines = append(lines, truncate(fmt.Sprintf("  scope %s%s · padding %d (+/-) · refresh %s (R)", m.scope.Title(), m.editableScopeKeys(), b.padding, refresh), width))
+	installOptions := wrapItems([]string{"scope " + m.scope.Title() + m.editableScopeKeys(), fmt.Sprintf("padding %d (+/-)", b.padding), "refresh " + refresh + " (R)"}, width-2)
+	for _, optionLine := range installOptions {
+		lines = append(lines, "  "+optionLine)
+	}
 	for _, statusLineText := range strings.Split(wrap("  "+b.installStatus(m), width), "\n") {
 		lines = append(lines, styleDim.Render(statusLineText))
 	}
 	if configs := m.allConfigs(); len(configs) > 1 {
 		lines = append(lines, styleDim.Render(truncate(fmt.Sprintf("  This layout belongs to %s alone. A uses it in all %d configs, after asking.", m.scope.Name(), len(configs)), width)))
 	}
-	keys := []string{
-		"←→ segment · ↑↓ line · a add · / search segments · d delete · shift+←→↑↓ move · n new line",
-		"enter choose style · s next style · c colour · B bold · p prefix · S separator · D data source · i install",
-	}
+	keys := wrapItems([]string{
+		"←→ segment", "↑↓ line", "a add", "/ search segments", "d delete", "shift+←→↑↓ move", "n new line", "enter edit",
+		"S separator", "v vertical padding", "u undo", "D data source", "i install", "? all keys",
+	}, width)
 	if len(lines)+len(keys)+1 <= height {
 		lines = append(lines, "")
 		for _, keyLine := range keys {
-			lines = append(lines, styleDim.Render(truncate(keyLine, width)))
+			lines = append(lines, styleDim.Render(keyLine))
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -809,24 +789,13 @@ func (b *builder) selectionLines(width int) []string {
 		return []string{styleHeading.Render("Selected segment"), styleDim.Render("  none: this line is empty")}
 	}
 	kind, _ := statusline.KindNamed(segment.Kind)
-	styleTitle := ""
-	for _, style := range kind.Styles {
-		if style.Name == segment.Style {
-			styleTitle = style.Title
-		}
-	}
-	color := segment.Color
-	if color == "" {
-		color = "terminal default"
-	}
 	bold := "no"
 	if segment.Bold {
 		bold = "yes"
 	}
-	lines := []string{
-		styleHeading.Render("Selected segment") + "  " + styleAccent.Render(kind.Title),
-		truncate(fmt.Sprintf("  style: %s · colour: %s · bold: %s · prefix: %q", styleTitle, color, bold, segment.Prefix), width),
-	}
+	lines := []string{styleHeading.Render("Selected segment") + "  " + styleAccent.Render(segmentTitle(*segment))}
+	options := fmt.Sprintf("style: %s · colour: %s · bold: %s · prefix: %q", cmp.Or(styleTitle(*segment), "none"), cmp.Or(segment.Color, "default"), bold, segment.Prefix)
+	lines = append(lines, wrapIndented("  ", options, width)...)
 	for _, sourceLine := range wrapIndented("  data: ", kind.Source, width) {
 		lines = append(lines, styleDim.Render(sourceLine))
 	}

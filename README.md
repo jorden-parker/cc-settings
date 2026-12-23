@@ -201,7 +201,7 @@ Press `b`. Compose one or more lines from segments, choose a style and colour fo
 
 The status line is rendered by this same binary: installing sets `statusLine.command` to `cc-settings statusline`, which reads the JSON Claude Code sends on stdin and prints the line. The preview and the real status line share one code path.
 
-The preview sits at the bottom of the screen and spans the whole terminal, so it is fitted to the same width as a Claude Code session in a terminal of that size. It includes the spacing Claude Code adds on each side and your padding, and it stays visible while you pick a segment or a style. When a line is too long, a "Doesn't fit" line names the segments that were dropped.
+The preview sits at the bottom of the screen and spans the whole terminal, so it is fitted to the same width as a Claude Code session in a terminal of that size. It includes the spacing Claude Code adds on each side and your padding, and it stays visible while you pick a segment or a style. A marker under the line shows which segment is selected. When a line is too long, a "Doesn't fit" line names the segments that were dropped.
 
 ### Where the preview data comes from
 
@@ -261,13 +261,20 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `shift+←` `shift+→` | move the segment within its line |
 | `shift+↑` `shift+↓` | move the segment to the line above or below |
 | `n` | add a line |
-| `enter` | choose a style from a list that shows each style's current value |
-| `s`, `c`, `B`, `p` | next style, cycle colour, toggle bold, edit prefix |
-| `S` | cycle the separator |
+| `enter` | open the edit panel: style, colour, bold and prefix (or text) of the segment in one place |
+| `s`, `c`, `B`, `p` | shortcuts for the same options: next style, next colour, toggle bold, edit prefix |
+| `S` | choose the separator from a list, type your own, or change its colour |
+| `v` | vertical padding: 0 to 3 blank rows above and below the status line |
+| `u` | undo the last layout change; everything done in one visit to the edit panel is one change |
+| `?` | list every builder key |
 | `D` | switch the preview data source |
 | `+` `-`, `R` | padding, refresh interval; both count as unsaved changes (see below) |
 | `i` | stage the install in the active scope, or in the active `--file` tab; `ctrl+s` saves it |
 | `A` | use this status line in all configs (user settings and every `--file` file); asks first |
+
+In the edit panel, `↑` `↓` choose an option, `←` `→` change it, `enter` opens the full list or a text field, and `esc` closes the panel. In the style, colour and separator lists the preview follows the highlighted choice: `enter` keeps it and `esc` puts the old one back.
+
+Claude Code's own `padding` setting is horizontal only, and it removes empty rows from a status line. Vertical padding therefore prints rows that hold one blank braille character (U+2800), which Claude Code keeps.
 
 Padding and the refresh interval are part of the `statusLine` setting, not of the layout. If the status line is already installed, changing them updates the setting in the file it is installed in, and `ctrl+s` saves it. If it is not installed, they are saved with the install: press `i`, then `ctrl+s`. Quitting before that asks first.
 

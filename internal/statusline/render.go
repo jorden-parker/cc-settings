@@ -254,40 +254,78 @@ func RenderSegment(segment Segment, payload Payload, environment Environment) st
 	return (&renderer{payload: payload, environment: environment}).segment(segment)
 }
 
-func Render(config Config, payload Payload, environment Environment) string {
-	rendered, _ := RenderReportingDropped(config, payload, environment)
-	return rendered
+type ShownSegment struct {
+	Index int
+	Start int
+	Width int
 }
 
-func RenderReportingDropped(config Config, payload Payload, environment Environment) (string, []Segment) {
+type FittedLine struct {
+	Index int
+	Text  string
+	Shown []ShownSegment
+}
+
+type Fitted struct {
+	Lines   []FittedLine
+	Dropped []Segment
+}
+
+func Render(config Config, payload Payload, environment Environment) string {
+	fitted := Fit(config, payload, environment)
+	if len(fitted.Lines) == 0 {
+		return ""
+	}
+	blankRows := config.BlankRows()
+	lines := append([]string{}, blankRows...)
+	for _, line := range fitted.Lines {
+		lines = append(lines, line.Text)
+	}
+	return strings.Join(append(lines, blankRows...), "\n")
+}
+
+func Fit(config Config, payload Payload, environment Environment) Fitted {
 	active := &renderer{payload: payload, environment: environment}
 	separator := config.Separator
 	if separator == "" {
 		separator = DefaultSeparator
 	}
-	styledSeparator := "\x1b[90m" + separator + "\x1b[0m"
-	var lines []string
-	var dropped []Segment
-	for _, line := range config.Lines {
+	separatorWidth := ansi.StringWidth(separator)
+	separatorColor := config.SeparatorColor
+	if separatorColor == "" {
+		separatorColor = "gray"
+	}
+	styledSeparator := paint(Segment{Color: separatorColor}, rendering{text: separator})
+	var fitted Fitted
+	for lineIndex, line := range config.Lines {
 		var parts []string
-		var shown []Segment
-		for _, segment := range line {
-			if rendered := active.segment(segment); rendered != "" {
-				parts = append(parts, rendered)
-				shown = append(shown, segment)
+		var shown []ShownSegment
+		width := 0
+		isFull := false
+		for segmentIndex, segment := range line {
+			rendered := active.segment(segment)
+			if rendered == "" {
+				continue
 			}
-		}
-		if environment.MaxWidth > 0 {
-			for len(parts) > 1 && ansi.StringWidth(strings.Join(parts, separator)) > environment.MaxWidth {
-				parts = parts[:len(parts)-1]
+			start := width
+			if len(parts) > 0 {
+				start += separatorWidth
 			}
-			dropped = append(dropped, shown[len(parts):]...)
+			end := start + ansi.StringWidth(rendered)
+			isFull = isFull || len(parts) > 0 && environment.MaxWidth > 0 && end > environment.MaxWidth
+			if isFull {
+				fitted.Dropped = append(fitted.Dropped, segment)
+				continue
+			}
+			parts = append(parts, rendered)
+			shown = append(shown, ShownSegment{Index: segmentIndex, Start: start, Width: end - start})
+			width = end
 		}
 		if len(parts) > 0 {
-			lines = append(lines, strings.Join(parts, styledSeparator))
+			fitted.Lines = append(fitted.Lines, FittedLine{Index: lineIndex, Text: strings.Join(parts, styledSeparator), Shown: shown})
 		}
 	}
-	return strings.Join(lines, "\n"), dropped
+	return fitted
 }
 
 func MaxWidthFromColumns(columns string, padding int) int {

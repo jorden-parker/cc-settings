@@ -491,7 +491,7 @@ func TestFileSessionChangesNothingThatBelongsToClaudeCode(t *testing.T) {
 	if model == nil {
 		t.Fatalf("the editor did not start: %s", failure.String())
 	}
-	for _, key := range []string{"/", "m", "o", "d", "e", "l", "enter", "enter", "x", "enter", "b", "S", "n", "i", "ctrl+s"} {
+	for _, key := range []string{"/", "m", "o", "d", "e", "l", "enter", "enter", "x", "enter", "b", "S", "down", "enter", "n", "i", "ctrl+s"} {
 		model.Update(keyPress(key))
 	}
 	after := filesUnder(t, isolated.home)

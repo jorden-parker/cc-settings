@@ -379,7 +379,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.KeyPressMsg:
-		return m, m.handleKey(typed)
+		command := m.handleKey(typed)
+		if m.editor == nil {
+			m.builder.recordHistory()
+		}
+		return m, command
 	}
 	return m, nil
 }
@@ -464,7 +468,7 @@ func (m *Model) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		m.rebuildRows()
 		return nil
 	case "?":
-		m.editor = &helpEditor{catalogNote: m.catalogNote(), tabKeys: m.tabKeys()}
+		m.editor = &helpEditor{catalogNote: m.catalogNote(), tabKeys: m.tabKeys(), forBuilder: m.showingBuilder()}
 		return nil
 	case "b":
 		m.jumpToBuilder()

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,6 +36,10 @@ type pickerEditor struct {
 	cursor  int
 	search  listSearch
 	choose  func(m *Model, index int) editor
+
+	highlight func(index int)
+	cancel    func()
+	returnTo  editor
 }
 
 func (p *pickerEditor) shownOptions() []int {
@@ -61,6 +66,14 @@ func (p *pickerEditor) chooseShown(m *Model, shown []int) (editor, tea.Cmd) {
 }
 
 func (p *pickerEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
+	next, command := p.handle(m, msg)
+	if shown := p.shownOptions(); next == editor(p) && p.highlight != nil && p.cursor < len(shown) {
+		p.highlight(shown[p.cursor])
+	}
+	return next, command
+}
+
+func (p *pickerEditor) handle(m *Model, msg tea.Msg) (editor, tea.Cmd) {
 	if pasted, isPaste := msg.(tea.PasteMsg); isPaste && p.search.typing {
 		p.search.term += pasted.Content
 		p.cursor = 0
@@ -106,7 +119,10 @@ func (p *pickerEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
 			p.clearSearch()
 			return p, nil
 		}
-		return nil, nil
+		if p.cancel != nil {
+			p.cancel()
+		}
+		return p.returnTo, nil
 	}
 	return p, nil
 }
@@ -569,6 +585,7 @@ func (j *jsonEditor) view(width, height int) string {
 }
 
 type helpEditor struct {
+	forBuilder  bool
 	catalogNote string
 	tabKeys     [][2]string
 }
@@ -607,6 +624,33 @@ func (c *confirmEditor) view(width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
+var builderKeys = [][2]string{
+	{"← → ↑ ↓", "select a segment, select a line"},
+	{"a  /", "add a segment, search the segments you can add"},
+	{"d", "delete the segment, or the line when it is empty"},
+	{"shift+arrows", "move the segment"},
+	{"n", "add a line"},
+	{"enter", "edit the segment: style, colour, bold, prefix"},
+	{"s c B p", "next style, next colour, bold, prefix"},
+	{"S", "choose the separator and its colour"},
+	{"u", "undo the last layout change"},
+	{"+ -  v", "padding at the sides, blank rows above and below"},
+	{"R", "refresh interval"},
+	{"D", "switch the preview's data source"},
+	{"i", "stage the install in the active tab's file"},
+	{"A", "use this status line in all configs; asks first"},
+	{"ctrl+s", "save"},
+	{"esc  q", "back to the sections, quit"},
+}
+
+func keyLines(entries [][2]string) []string {
+	lines := make([]string, len(entries))
+	for index, entry := range entries {
+		lines[index] = styleAccent.Render(fmt.Sprintf("%-14s", entry[0])) + " " + entry[1]
+	}
+	return lines
+}
+
 func (h *helpEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
 	if _, isKey := msg.(tea.KeyPressMsg); isKey {
 		return nil, nil
@@ -620,6 +664,9 @@ func (h *helpEditor) hints() string {
 
 func (h *helpEditor) view(width, height int) string {
 	entries := append([][2]string{}, h.tabKeys...)
+	if h.forBuilder {
+		return strings.Join(append([]string{styleHeading.Render("Status line builder keys"), ""}, keyLines(slices.Concat(builderKeys, entries))...), "\n")
+	}
 	entries = append(entries, [][2]string{
 		{"tab ← →", "move between the section list and the settings"},
 		{"↑ ↓ pgup pgdn", "move"},
@@ -631,7 +678,7 @@ func (h *helpEditor) view(width, height int) string {
 		{"a", "add an environment variable, or a rule for a tool that is not listed"},
 		{"/", "search settings, environment variables and tools by name, description or topic"},
 		{"/ in a picker", "narrow its options; in a list editor, its entries"},
-		{"/ in builder", "search the segments you can add, by name or data field"},
+		{"/ in builder", "search the segments you can add; ? in the builder lists all its keys"},
 		{"ctrl+f", "find text in the JSON editor; ctrl+f then enter repeats"},
 		{"ctrl+s", "save all changes"},
 		{"r", "reload the files from disk"},
@@ -639,10 +686,7 @@ func (h *helpEditor) view(width, height int) string {
 		{"b", "open the status line builder"},
 		{"q", "quit"},
 	}...)
-	lines := []string{styleHeading.Render("Keys"), ""}
-	for _, entry := range entries {
-		lines = append(lines, styleAccent.Render(fmt.Sprintf("%-14s", entry[0]))+" "+entry[1])
-	}
+	lines := append([]string{styleHeading.Render("Keys"), ""}, keyLines(entries)...)
 	lines = append(lines, "", styleDim.Render(wrap("Values shown dimmed with a scope name come from another settings file. Precedence, highest first: managed, local, project, user. A file opened with --file shows only its own values, has its own status line, and hides Claude Code's own tabs.", width)))
 	lines = append(lines, styleDim.Render(wrap("In Tools, a tool's value is its rule for the whole tool: allow, ask or deny, kept as the tool's name in permissions.allow, permissions.ask or permissions.deny. Deny removes the tool from Claude's context and its allow rules from the file.", width)))
 	lines = append(lines, styleDim.Render(wrap(h.catalogNote, width)))

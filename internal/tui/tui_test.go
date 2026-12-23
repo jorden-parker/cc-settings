@@ -970,7 +970,7 @@ func TestStatusLineLayoutBelongsToTheNamedFile(t *testing.T) {
 	if text := builderText(f.model); !strings.Contains(text, "[directory]") {
 		t.Fatalf("a named file without a layout starts from the default one, not from Claude Code's:\n%s", text)
 	}
-	press(f.model, "S", "i", "ctrl+s")
+	press(f.model, "S", "down", "enter", "i", "ctrl+s")
 	layoutPath := namedLayoutPath(f, path)
 	if layoutPath == f.configPath || !strings.HasPrefix(layoutPath, filepath.Dir(f.configPath)) {
 		t.Fatalf("layout path %q", layoutPath)
@@ -1001,7 +1001,7 @@ func TestStatusLineLayoutBelongsToTheNamedFile(t *testing.T) {
 	if text := builderText(plain.model); !strings.Contains(text, "[cost]") || strings.Contains(text, "[directory]") {
 		t.Fatalf("Claude Code's tabs use Claude Code's layout:\n%s", text)
 	}
-	press(plain.model, "S", "i", "ctrl+s")
+	press(plain.model, "S", "down", "enter", "i", "ctrl+s")
 	if after := fileBytes(t, f.configPath); after == claudesLayoutBefore {
 		t.Fatal("Claude Code's layout should have been saved")
 	}
@@ -1113,7 +1113,7 @@ func TestApplyingASettingToAllConfigsAsksFirst(t *testing.T) {
 func TestApplyingTheStatusLineToAllConfigsAsksFirst(t *testing.T) {
 	f, path := startFixtureWithNamedFile(t, `{"model": "opus"}`, `{}`)
 	layoutPath := namedLayoutPath(f, path)
-	press(f.model, "b", "S", "A")
+	press(f.model, "b", "S", "down", "enter", "A")
 	question := screen(f.model)
 	for _, expected := range []string{".claude/settings.json", "loco/claude-code/settings.json", "Press y to apply"} {
 		if !strings.Contains(question, expected) {
@@ -1188,7 +1188,7 @@ func TestHelpAndHintsFollowTheOpenTabs(t *testing.T) {
 }
 
 func builderText(m *Model) string {
-	shown := m.builder.view(m, 400, 80) + "\n" + strings.Join(m.builder.previewLines(400), "\n")
+	shown := m.builder.view(m, 400, 80) + "\n" + strings.Join(m.builder.previewLines(400, false), "\n")
 	return strings.Join(strings.Fields(statusline.StripControlSequences(shown)), " ")
 }
 
@@ -1316,11 +1316,11 @@ func TestBuilderShowsAPonytailSampleWhileThePluginIsNotInstalled(t *testing.T) {
 	}
 }
 
-func TestBuilderEnterOpensAStylePicker(t *testing.T) {
+func TestBuilderEditPanelOpensAStylePicker(t *testing.T) {
 	f := newFixture(t, "")
 	writeCapturedPayload(t, f)
 	f = f.start(t)
-	press(f.model, "b", "right", "right", "right", "enter")
+	press(f.model, "b", "right", "right", "right", "enter", "enter")
 	if view := screen(f.model); !strings.Contains(view, "percent left") || !strings.Contains(view, "48% left") {
 		t.Fatalf("the style picker should list each style with its current value:\n%s", view)
 	}
@@ -1328,8 +1328,12 @@ func TestBuilderEnterOpensAStylePicker(t *testing.T) {
 	if got := f.model.builder.config.Lines[0][3]; got.Kind != "context" || got.Style != "window" {
 		t.Fatalf("the chosen style was not applied: %+v", got)
 	}
-	if f.model.editor != nil || !f.model.builder.dirty {
-		t.Fatal("choosing a style should close the picker and mark the layout unsaved")
+	if _, isPanel := f.model.editor.(*segmentEditor); !isPanel || !f.model.builder.dirty {
+		t.Fatal("choosing a style should return to the edit panel and mark the layout unsaved")
+	}
+	press(f.model, "esc")
+	if f.model.editor != nil {
+		t.Fatal("esc should close the edit panel")
 	}
 }
 

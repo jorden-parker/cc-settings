@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jorden-parker/cc-settings/internal/appdir"
@@ -24,13 +25,32 @@ type Segment struct {
 }
 
 type Config struct {
-	Separator string      `json:"separator,omitempty"`
-	Lines     [][]Segment `json:"lines"`
+	VerticalPadding int         `json:"verticalPadding,omitempty"`
+	Separator       string      `json:"separator,omitempty"`
+	SeparatorColor  string      `json:"separatorColor,omitempty"`
+	Lines           [][]Segment `json:"lines"`
 }
 
-const DefaultSeparator = " │ "
+const (
+	DefaultSeparator   = " │ "
+	MaxVerticalPadding = 3
+	blankRow           = "\u2800"
+)
 
-var SeparatorChoices = []string{" │ ", " | ", " · ", " › ", "  ", " "}
+func (c Config) BlankRows() []string {
+	return slices.Repeat([]string{blankRow}, max(0, min(c.VerticalPadding, MaxVerticalPadding)))
+}
+
+type SeparatorInfo struct {
+	Text  string
+	Title string
+}
+
+var Separators = []SeparatorInfo{
+	{DefaultSeparator, "line"}, {" | ", "pipe"}, {" · ", "dot"}, {" • ", "bullet"}, {" › ", "chevron"}, {" » ", "double chevron"},
+	{" → ", "arrow"}, {" / ", "slash"}, {" ~ ", "tilde"}, {" \ue0b1 ", "Powerline chevron, needs a Nerd Font"},
+	{"  ", "two spaces"}, {" ", "one space"},
+}
 
 func DefaultConfig() Config {
 	return Config{

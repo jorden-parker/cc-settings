@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -340,16 +341,58 @@ func TestDroppedSegmentsAreReportedInLayoutOrder(t *testing.T) {
 	}}
 	environment := plainEnvironment()
 	environment.MaxWidth = 12
-	rendered, dropped := RenderReportingDropped(config, payload, environment)
-	if rendered != Render(config, payload, environment) {
-		t.Fatalf("the preview must match the real status line, got %q", rendered)
-	}
+	dropped := Fit(config, payload, environment).Dropped
 	if len(dropped) != 2 || dropped[0].Kind != "directory" || dropped[1].Kind != "cost" {
 		t.Fatalf("only segments that have data and do not fit are dropped, got %+v", dropped)
 	}
 	environment.MaxWidth = 0
-	if _, dropped := RenderReportingDropped(config, payload, environment); len(dropped) != 0 {
+	if dropped := Fit(config, payload, environment).Dropped; len(dropped) != 0 {
 		t.Fatalf("nothing is dropped without a width, got %+v", dropped)
+	}
+}
+
+func TestFitReportsWhereEachSegmentIsShown(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	config := Config{Separator: " | ", Lines: [][]Segment{
+		{{Kind: "text"}},
+		{{Kind: "model", Bold: true}, {Kind: "text"}, {Kind: "text", Text: "日本"}, {Kind: "text", Text: "end"}},
+	}}
+	lines := Fit(config, payload, plainEnvironment()).Lines
+	if len(lines) != 1 || lines[0].Index != 1 {
+		t.Fatalf("only the second line has anything to show, got %+v", lines)
+	}
+	want := []ShownSegment{{Index: 0, Start: 0, Width: 8}, {Index: 2, Start: 11, Width: 4}, {Index: 3, Start: 18, Width: 3}}
+	if !slices.Equal(lines[0].Shown, want) {
+		t.Fatalf("got %+v want %+v", lines[0].Shown, want)
+	}
+}
+
+func TestSeparatorColour(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	config := Config{Lines: [][]Segment{{{Kind: "text", Text: "a"}, {Kind: "text", Text: "b"}}}}
+	if got := Render(config, payload, plainEnvironment()); got != "a\x1b[90m │ \x1b[0mb" {
+		t.Fatalf("a separator is gray unless a colour is chosen, got %q", got)
+	}
+	config.SeparatorColor = "cyan"
+	if got := Render(config, payload, plainEnvironment()); got != "a\x1b[36m │ \x1b[0mb" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestVerticalPaddingSurvivesClaudeCodesTrimming(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	config := Config{VerticalPadding: 2, Lines: [][]Segment{{{Kind: "text", Text: "a"}}, {{Kind: "text", Text: "b"}}}}
+	got := Render(config, payload, plainEnvironment())
+	if got != "\u2800\n\u2800\na\nb\n\u2800\n\u2800" {
+		t.Fatalf("Claude Code drops empty and whitespace rows, so blank rows hold a blank braille cell, got %q", got)
+	}
+	config.VerticalPadding = 99
+	if rows := strings.Count(Render(config, payload, plainEnvironment()), "\n") + 1; rows != 2+2*MaxVerticalPadding {
+		t.Fatalf("a hand-written value is capped, got %d rows", rows)
+	}
+	config.Lines = [][]Segment{{{Kind: "text"}}}
+	if got := Render(config, payload, plainEnvironment()); got != "" {
+		t.Fatalf("a status line with nothing to show takes no rows, got %q", got)
 	}
 }
 
