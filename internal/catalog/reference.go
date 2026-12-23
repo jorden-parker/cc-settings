@@ -145,7 +145,7 @@ func (p *entryParser) finish() Setting {
 	}
 	exampleValue, hasExample := exampleValueFor(setting)
 	setting.Kind, setting.Options = classify(p.typeLine, p.bulletOptions, exampleValue, hasExample)
-	setting.Removed = strings.HasPrefix(setting.Summary, "Removed in")
+	setting.Removed = removalNotice.MatchString(setting.Summary)
 	return setting
 }
 

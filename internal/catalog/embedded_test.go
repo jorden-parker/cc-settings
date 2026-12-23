@@ -55,7 +55,7 @@ func TestEmbeddedCatalogCoversTheDocumentedTools(t *testing.T) {
 			t.Errorf("%s missing", name)
 			continue
 		}
-		if tool.Summary == "" || tool.Permission == "" {
+		if tool.Summary == "" {
 			t.Errorf("%s is incomplete: %+v", name, tool)
 		}
 		if tool.Description != "" {

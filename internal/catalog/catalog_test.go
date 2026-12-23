@@ -242,6 +242,17 @@ func TestChooseNewerPrefersLaterGeneration(t *testing.T) {
 	}
 }
 
+func TestKeysRemovedOnADateAreMarked(t *testing.T) {
+	page := strings.Replace(string(readFixture(t, "reference.md")), "Removed in v", "Removed on December 7, 2026, after v", 1)
+	built, err := Build(Sources{Reference: []byte(page)}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy := settingNamed(t, built, "muLegacy"); !legacy.Removed {
+		t.Fatalf("expected removed marker: %+v", legacy)
+	}
+}
+
 func TestArrayMemberPseudoKeysAreLeftOut(t *testing.T) {
 	built := buildFixtureCatalog(t)
 	if _, found := built.Setting("lambdaLocks.one"); found {
@@ -313,6 +324,24 @@ func TestRemovedToolsAreMarked(t *testing.T) {
 	}
 	if toolNamed(t, built, "Bash").Removed {
 		t.Fatal("current tools must not be marked removed")
+	}
+}
+
+func TestToolsAreReadFromATableWithoutAPermissionColumn(t *testing.T) {
+	page := "| Tool | Description |\n| :- | :- |\n" +
+		"| `Bash` | Executes shell commands. Accepts `a | b` pipes |\n" +
+		"| `SendFeedback` | Removed on December 7, 2026. Previously drafted feedback reports |\n" +
+		"\n| Rule format | Applies to | Details |\n| :- | :- | :- |\n| `NotATool` | WebSearch | No specifier |\n"
+	built, err := Build(Sources{Reference: readFixture(t, "reference.md"), Tools: []byte(page)}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Tool{
+		{Name: "Bash", Summary: "Executes shell commands.", Description: "Executes shell commands. Accepts a | b pipes"},
+		{Name: "SendFeedback", Summary: "Removed on December 7, 2026.", Description: "Removed on December 7, 2026. Previously drafted feedback reports", Removed: true},
+	}
+	if !reflect.DeepEqual(built.Tools, want) {
+		t.Fatalf("tools %+v\nwant  %+v", built.Tools, want)
 	}
 }
 

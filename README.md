@@ -271,7 +271,7 @@ Claude Code's own layout is stored in `~/.config/cc-settings/statusline.json` (`
 
 ## Keeping the lists current
 
-The binary ships a catalog of every documented setting, environment variable and tool. For a setting it holds the key, section, type, allowed values, default and the files it may go in. For a tool it holds the name, what it does and whether it asks permission. The catalog is built from four sources:
+The binary ships a catalog of every documented setting, environment variable and tool. For a setting it holds the key, section, type, allowed values, default and the files it may go in. For a tool it holds the name, what it does and, when the docs say so, whether it asks permission. The catalog is built from four sources:
 
 - the official [settings reference](https://code.claude.com/docs/en/settings-reference)
 - the official [environment variables](https://code.claude.com/docs/en/env-vars) page
