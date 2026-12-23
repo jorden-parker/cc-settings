@@ -261,8 +261,9 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `shift+←` `shift+→` | move the segment within its line |
 | `shift+↑` `shift+↓` | move the segment to the line above or below |
 | `n` | add a line |
-| `enter` | open the edit panel: style, colour, bold and prefix (or text) of the segment in one place |
+| `enter` | open the edit panel: style, colour, prefix (or text), text styles and letters of the segment in one place |
 | `s`, `c`, `B`, `p` | shortcuts for the same options: next style, next colour, toggle bold, edit prefix |
+| `t` | choose a theme (see [Themes and text styles](#themes-and-text-styles)) |
 | `S` | choose the separator from a list, type your own, or change its colour |
 | `v` | vertical padding: 0 to 3 blank rows above and below the status line |
 | `u` | undo the last layout change; everything done in one visit to the edit panel is one change |
@@ -272,13 +273,27 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `i` | stage the install in the active scope, or in the active `--file` tab; `ctrl+s` saves it |
 | `A` | use this status line in all configs (user settings and every `--file` file); asks first |
 
-In the edit panel, `↑` `↓` choose an option, `←` `→` change it, `enter` opens the full list or a text field, and `esc` closes the panel. In the style, colour and separator lists the preview follows the highlighted choice: `enter` keeps it and `esc` puts the old one back.
+In the edit panel, `↑` `↓` choose an option, `←` `→` change it, `enter` opens the full list or a text field, and `esc` closes the panel. In the style, colour, theme and separator lists the preview follows the highlighted choice: `enter` keeps it and `esc` puts the old one back.
 
 Claude Code's own `padding` setting is horizontal only, and it removes empty rows from a status line. Vertical padding therefore prints rows that hold one blank braille character (U+2800), which Claude Code keeps.
 
 Padding and the refresh interval are part of the `statusLine` setting, not of the layout. If the status line is already installed, changing them updates the setting in the file it is installed in, and `ctrl+s` saves it. If it is not installed, they are saved with the install: press `i`, then `ctrl+s`. Quitting before that asks first.
 
 Claude Code's own layout is stored in `~/.config/cc-settings/statusline.json` (`XDG_CONFIG_HOME` is honoured). A file opened with `--file` gets its own layout in `~/.config/cc-settings/statuslines/`, and the command installed in that file names it: `cc-settings statusline --config <layout>`. Changing one layout never changes another.
+
+### Themes and text styles
+
+A theme (`t`) recolours the whole status line: it gives each named colour, uncoloured text and the separator its own shade. Your segments keep their colour names, so switching back to "Terminal colours" restores the old look. The themes are Catppuccin Mocha, Tokyo Night, Dracula, Nord, Gruvbox, Catppuccin Latte for light terminals, and Plain, which shows colour only for warnings.
+
+Themes and gradients use exact RGB colours. In a terminal without them, or inside tmux, Claude Code uses the nearest of 256 colours, so shades can differ slightly from the preview.
+
+The edit panel also offers:
+
+- **Gradient** in the colour list of the context, 5-hour, 7-day and spend limit segments. Each filled cell of a bar gets its own shade, green through yellow (70%) to red (90%). Text takes the shade of its percentage.
+- **Bold, italic, underline, dim, strikethrough and inverted**, in any combination.
+- **Letters**: bold sans, italic sans, monospace, script or gothic. These are lookalike Unicode characters, because a program cannot change the terminal's font. Only A to Z and, in bold sans and monospace, digits have them. Screen readers may read them badly, and searching for the normal text will not find them.
+
+Without a theme, Claude Code shows uncoloured text in gray, and which gray depends on its own `theme` setting. The preview does the same.
 
 ## Keeping the lists current
 

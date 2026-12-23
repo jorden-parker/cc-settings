@@ -289,7 +289,7 @@ func examplePonytail(string, string) (string, bool) {
 
 func (b *builder) renderedWithExampleData(segment statusline.Segment) string {
 	now := b.options.Now()
-	return statusline.RenderSegment(segment, statusline.ExamplePayload(now), statusline.Environment{Now: now, Home: "/home/you", Git: exampleGit, Ponytail: examplePonytail})
+	return statusline.RenderSegment(segment, statusline.ExamplePayload(now), statusline.Environment{Theme: b.config.Theme, Now: now, Home: "/home/you", Git: exampleGit, Ponytail: examplePonytail})
 }
 
 func (b *builder) renderedNow(segment statusline.Segment) string {
@@ -301,6 +301,7 @@ func (b *builder) environment(maxWidth int) statusline.Environment {
 		Now:      b.options.Now(),
 		Home:     b.options.Home,
 		MaxWidth: maxWidth,
+		Theme:    b.config.Theme,
 		Git: func(directory string) (statusline.GitStatus, bool) {
 			if b.source == sourceExample {
 				return exampleGit(directory)
@@ -534,6 +535,8 @@ func (b *builder) handleKey(m *Model, name string) tea.Cmd {
 		}
 	case "S":
 		m.editor = b.separatorPicker()
+	case "t":
+		m.editor = b.themePicker()
 	case "v":
 		b.config.VerticalPadding = (len(b.config.BlankRows()) + 1) % (statusline.MaxVerticalPadding + 1)
 		b.dirty = true
@@ -657,6 +660,32 @@ func droppedSegmentLabel(segment statusline.Segment) string {
 	return segmentTitle(segment)
 }
 
+func (b *builder) defaultTextCode() string {
+	value, _, found := b.settingInEffect([]string{"theme"})
+	if !found {
+		value, _, found = b.store.Effective([]string{"theme"})
+	}
+	if !found {
+		value, _ = b.store.GlobalConfigValue("theme")
+	}
+	theme, _ := value.(string)
+	switch {
+	case theme == "dark-ansi":
+		return "2;37"
+	case theme == "light-ansi":
+		return "90"
+	case strings.HasPrefix(theme, "light"):
+		return "38;5;240"
+	}
+	return "38;5;248"
+}
+
+func onBaseColor(text, code string) string {
+	const reset = "\x1b[0m"
+	base := "\x1b[" + code + "m"
+	return base + strings.ReplaceAll(text, reset, reset+base) + reset
+}
+
 func (b *builder) previewLines(terminalWidth int, marksSelection bool) []string {
 	contentWidth := statusline.MaxWidthFromColumns(strconv.Itoa(terminalWidth), b.padding)
 	fitted := statusline.Fit(b.config, b.payload, b.environment(contentWidth))
@@ -668,12 +697,13 @@ func (b *builder) previewLines(terminalWidth int, marksSelection bool) []string 
 	indent := strings.Repeat(" ", statusline.BuiltInSpacing+b.padding)
 	blankRows := b.config.BlankRows()
 	lines = append(lines, blankRows...)
+	baseCode := b.defaultTextCode()
 	for _, line := range fitted.Lines {
 		text := line.Text
 		if contentWidth > 0 {
 			text = truncate(text, contentWidth)
 		}
-		lines = append(lines, indent+text)
+		lines = append(lines, indent+onBaseColor(text, baseCode))
 		for _, shown := range line.Shown {
 			if marksSelection && line.Index == b.line && shown.Index == b.segment {
 				width := min(shown.Width, statusline.DisplayWidth(text)-shown.Start)
@@ -703,7 +733,7 @@ func (b *builder) view(m *Model, width, height int) string {
 	}
 	lines = append(lines, "")
 	const layoutHeading = "Layout   "
-	layoutOptions := wrapItems([]string{fmt.Sprintf("separator %q (S)", b.separatorInUse()), fmt.Sprintf("vertical padding %d (v)", len(b.config.BlankRows())), "dimmed: no data now"}, width-len(layoutHeading))
+	layoutOptions := wrapItems([]string{"theme " + statusline.ThemeNamed(b.config.Theme).Title + " (t)", fmt.Sprintf("separator %q (S)", b.separatorInUse()), fmt.Sprintf("vertical padding %d (v)", len(b.config.BlankRows())), "dimmed: no data now"}, width-len(layoutHeading))
 	for index, optionLine := range layoutOptions {
 		heading := strings.Repeat(" ", len(layoutHeading))
 		if index == 0 {
@@ -733,7 +763,7 @@ func (b *builder) view(m *Model, width, height int) string {
 	}
 	keys := wrapItems([]string{
 		"←→ segment", "↑↓ line", "a add", "/ search segments", "d delete", "shift+←→↑↓ move", "n new line", "enter edit",
-		"S separator", "v vertical padding", "u undo", "D data source", "i install", "? all keys",
+		"t theme", "S separator", "v vertical padding", "u undo", "D data source", "i install", "? all keys",
 	}, width)
 	if len(lines)+len(keys)+1 <= height {
 		lines = append(lines, "")
@@ -789,12 +819,8 @@ func (b *builder) selectionLines(width int) []string {
 		return []string{styleHeading.Render("Selected segment"), styleDim.Render("  none: this line is empty")}
 	}
 	kind, _ := statusline.KindNamed(segment.Kind)
-	bold := "no"
-	if segment.Bold {
-		bold = "yes"
-	}
 	lines := []string{styleHeading.Render("Selected segment") + "  " + styleAccent.Render(segmentTitle(*segment))}
-	options := fmt.Sprintf("style: %s · colour: %s · bold: %s · prefix: %q", cmp.Or(styleTitle(*segment), "none"), cmp.Or(segment.Color, "default"), bold, segment.Prefix)
+	options := fmt.Sprintf("style: %s · colour: %s · text: %s · prefix: %q", cmp.Or(styleTitle(*segment), "none"), cmp.Or(segment.Color, "default"), cmp.Or(textStylesInUse(*segment), "normal"), segment.Prefix)
 	lines = append(lines, wrapIndented("  ", options, width)...)
 	for _, sourceLine := range wrapIndented("  data: ", kind.Source, width) {
 		lines = append(lines, styleDim.Render(sourceLine))

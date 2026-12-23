@@ -16,15 +16,22 @@ import (
 )
 
 type Segment struct {
-	Kind   string `json:"kind"`
-	Style  string `json:"style,omitempty"`
-	Color  string `json:"color,omitempty"`
-	Bold   bool   `json:"bold,omitempty"`
-	Prefix string `json:"prefix,omitempty"`
-	Text   string `json:"text,omitempty"`
+	Kind          string `json:"kind"`
+	Style         string `json:"style,omitempty"`
+	Color         string `json:"color,omitempty"`
+	Bold          bool   `json:"bold,omitempty"`
+	Prefix        string `json:"prefix,omitempty"`
+	Italic        bool   `json:"italic,omitempty"`
+	Underline     bool   `json:"underline,omitempty"`
+	Dim           bool   `json:"dim,omitempty"`
+	Strikethrough bool   `json:"strikethrough,omitempty"`
+	Inverted      bool   `json:"inverted,omitempty"`
+	Letters       string `json:"letters,omitempty"`
+	Text          string `json:"text,omitempty"`
 }
 
 type Config struct {
+	Theme           string      `json:"theme,omitempty"`
 	VerticalPadding int         `json:"verticalPadding,omitempty"`
 	Separator       string      `json:"separator,omitempty"`
 	SeparatorColor  string      `json:"separatorColor,omitempty"`

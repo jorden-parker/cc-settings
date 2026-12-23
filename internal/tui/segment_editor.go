@@ -32,15 +32,52 @@ func segmentTitle(segment statusline.Segment) string {
 func colorTitle(color string) string {
 	switch color {
 	case "":
-		return "terminal default"
+		return "default"
 	case "auto":
 		return "auto (changes with the value)"
+	case "gradient":
+		return "gradient (green to red, cell by cell in a bar)"
 	}
 	return color
 }
 
-func paintedSample(text, color string) string {
-	return statusline.RenderSegment(statusline.Segment{Kind: "text", Text: text, Color: color}, statusline.Payload{}, statusline.Environment{})
+func (b *builder) paintedSample(text, color string) string {
+	if color == "gradient" {
+		full := 95.0
+		var payload statusline.Payload
+		payload.ContextWindow.UsedPercentage = &full
+		return statusline.RenderSegment(statusline.Segment{Kind: "context", Color: color}, payload, statusline.Environment{Theme: b.config.Theme})
+	}
+	return statusline.RenderSegment(statusline.Segment{Kind: "text", Text: text, Color: color}, statusline.Payload{}, statusline.Environment{Theme: b.config.Theme})
+}
+
+func lettersTitle(name string) string {
+	for _, letters := range statusline.LetterChoices {
+		if letters.Name == name {
+			return letters.Title
+		}
+	}
+	return name
+}
+
+func (b *builder) stepLetters(offset int) {
+	names := make([]string, len(statusline.LetterChoices))
+	for index, letters := range statusline.LetterChoices {
+		names[index] = letters.Name
+	}
+	segment := b.selected()
+	segment.Letters = stepped(names, segment.Letters, offset)
+	b.dirty = true
+}
+
+func textStylesInUse(segment statusline.Segment) string {
+	var titles []string
+	for _, style := range statusline.TextStyles {
+		if *style.Of(&segment) {
+			titles = append(titles, strings.ToLower(style.Title))
+		}
+	}
+	return strings.Join(titles, ", ")
 }
 
 func (s *segmentEditor) fields() []segmentField {
@@ -61,20 +98,11 @@ func (s *segmentEditor) fields() []segmentField {
 			open: func(*Model) editor { return b.stylePicker(s) },
 		})
 	}
-	bold := "no"
-	if segment.Bold {
-		bold = "yes"
-	}
-	return append(fields,
+	fields = append(fields,
 		segmentField{
-			label: "Colour", value: paintedSample(colorTitle(segment.Color), segment.Color),
+			label: "Colour", value: colorTitle(segment.Color),
 			step: b.stepColor,
 			open: func(*Model) editor { return b.colorPicker(s) },
-		},
-		segmentField{
-			label: "Bold", value: bold,
-			step: func(int) { b.toggleBold() },
-			open: func(*Model) editor { b.toggleBold(); return s },
 		},
 		segmentField{
 			label: "Prefix", value: strconv.Quote(segment.Prefix),
@@ -82,6 +110,27 @@ func (s *segmentEditor) fields() []segmentField {
 			open: func(*Model) editor { return b.prefixInput(s) },
 		},
 	)
+	for _, style := range statusline.TextStyles {
+		value := "no"
+		if *style.Of(segment) {
+			value = "yes"
+		}
+		toggle := func() {
+			isOn := style.Of(segment)
+			*isOn = !*isOn
+			b.dirty = true
+		}
+		fields = append(fields, segmentField{
+			label: style.Title, value: value,
+			step: func(int) { toggle() },
+			open: func(*Model) editor { toggle(); return s },
+		})
+	}
+	return append(fields, segmentField{
+		label: "Letters", value: lettersTitle(segment.Letters),
+		step: b.stepLetters,
+		open: func(*Model) editor { b.stepLetters(1); return s },
+	})
 }
 
 func (s *segmentEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
@@ -119,7 +168,7 @@ func (s *segmentEditor) view(width, height int) string {
 		if index == s.cursor {
 			marker, labelStyle = styleAccent.Render("▸ "), styleSelected
 		}
-		lines = append(lines, marker+labelStyle.Render(fmt.Sprintf("%-8s", field.label))+field.value)
+		lines = append(lines, marker+labelStyle.Render(fmt.Sprintf("%-15s", field.label))+field.value)
 	}
 	return strings.Join(append(lines, "", styleDim.Render(wrap("Changes show in the preview below. Back in the builder, u undoes them.", width))), "\n")
 }
@@ -147,9 +196,10 @@ func colorChoices(segment statusline.Segment) []string {
 	kind, _ := statusline.KindNamed(segment.Kind)
 	var choices []string
 	for _, name := range statusline.ColorNames {
-		if name != "auto" || kind.AutoColor {
-			choices = append(choices, name)
+		if name == "auto" && !kind.AutoColor || name == "gradient" && !kind.Gradient {
+			continue
 		}
+		choices = append(choices, name)
 	}
 	return choices
 }
@@ -180,9 +230,9 @@ func (b *builder) stylePicker(returnTo editor) editor {
 	}
 }
 
-func colorOptions(choices []string, current string) (options []pickerOption, chosen int) {
+func (b *builder) colorOptions(choices []string, current string) (options []pickerOption, chosen int) {
 	for index, color := range choices {
-		options = append(options, pickerOption{label: colorTitle(color), description: paintedSample("███", color)})
+		options = append(options, pickerOption{label: colorTitle(color), description: b.paintedSample("███", color)})
 		if color == current {
 			chosen = index
 		}
@@ -194,7 +244,7 @@ func (b *builder) colorPicker(returnTo editor) editor {
 	segment := b.selected()
 	original := segment.Color
 	choices := colorChoices(*segment)
-	options, chosen := colorOptions(choices, original)
+	options, chosen := b.colorOptions(choices, original)
 	return &pickerEditor{
 		heading: "Colour of " + segmentTitle(*segment), options: options, cursor: chosen, returnTo: returnTo,
 		highlight: func(index int) { b.selected().Color = choices[index] },
@@ -203,6 +253,33 @@ func (b *builder) colorPicker(returnTo editor) editor {
 			b.selected().Color = choices[index]
 			b.dirty = true
 			return returnTo
+		},
+	}
+}
+
+func (b *builder) themePicker() editor {
+	original := b.config.Theme
+	themes := statusline.Themes()
+	options := make([]pickerOption, len(themes))
+	chosen := 0
+	for index, theme := range themes {
+		var swatches strings.Builder
+		for _, color := range []string{"red", "yellow", "green", "cyan", "blue", "magenta"} {
+			swatches.WriteString(statusline.RenderSegment(statusline.Segment{Kind: "text", Text: "██", Color: color}, statusline.Payload{}, statusline.Environment{Theme: theme.Name}))
+		}
+		options[index] = pickerOption{label: theme.Title, description: swatches.String()}
+		if theme.Name == original {
+			chosen = index
+		}
+	}
+	return &pickerEditor{
+		heading: "Theme: recolours every segment and separator", options: options, cursor: chosen,
+		highlight: func(index int) { b.config.Theme = themes[index].Name },
+		cancel:    func() { b.config.Theme = original },
+		choose: func(_ *Model, index int) editor {
+			b.dirty = b.dirty || themes[index].Name != original
+			b.config.Theme = themes[index].Name
+			return nil
 		},
 	}
 }
@@ -283,11 +360,11 @@ func (b *builder) separatorColorPicker(returnTo editor) editor {
 	original := b.config.SeparatorColor
 	var choices []string
 	for _, name := range statusline.ColorNames {
-		if name != "" && name != "auto" {
+		if name != "" && name != "auto" && name != "gradient" {
 			choices = append(choices, name)
 		}
 	}
-	options, chosen := colorOptions(choices, separatorColorInUse(b.config))
+	options, chosen := b.colorOptions(choices, separatorColorInUse(b.config))
 	return &pickerEditor{
 		heading: "Colour of the separator", options: options, cursor: chosen, returnTo: returnTo,
 		highlight: func(index int) { b.config.SeparatorColor = choices[index] },

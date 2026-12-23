@@ -138,7 +138,7 @@ var kindDefinitions = []kindDefinition{
 		},
 	},
 	{
-		info: KindInfo{Name: "context", Title: "Context window", AutoColor: true,
+		info: KindInfo{Name: "context", Title: "Context window", AutoColor: true, Gradient: true,
 			Source: "context_window.used_percentage (share of the auto-compact window), remaining_percentage, total_input_tokens, context_window_size",
 			Absent: "Needs context_window.context_window_size. Claude Code always sends it; only a preview rebuilt from a transcript lacks it. " +
 				"Before a session's first response the percentage is null and is shown as 0%.",
@@ -152,18 +152,17 @@ var kindDefinitions = []kindDefinition{
 					return rendering{}
 				}
 				share := float64(*window.TotalInputTokens) * 100 / float64(*window.ContextWindowSize)
-				return rendering{text: percentText(share) + " of window", autoColor: thresholdColor(share)}
+				return usage(percentText(share)+" of window", share)
 			case "tokens":
 				if window.TotalInputTokens == nil {
 					return rendering{}
 				}
 				text := formatTokens(*window.TotalInputTokens)
-				color := ""
 				if window.ContextWindowSize != nil && *window.ContextWindowSize > 0 {
 					text += "/" + formatTokens(*window.ContextWindowSize)
-					color = thresholdColor(float64(*window.TotalInputTokens) * 100 / float64(*window.ContextWindowSize))
+					return usage(text, float64(*window.TotalInputTokens)*100/float64(*window.ContextWindowSize))
 				}
-				return rendering{text: text, autoColor: color}
+				return rendering{text: text}
 			}
 			used, known := r.contextUsedPercentage()
 			if !known {
@@ -175,11 +174,11 @@ var kindDefinitions = []kindDefinition{
 				if window.RemainingPercentage != nil {
 					remaining = *window.RemainingPercentage
 				}
-				return rendering{text: percentText(remaining) + " left", autoColor: thresholdColor(100 - remaining)}
+				return usage(percentText(remaining)+" left", 100-remaining)
 			case "percent":
-				return rendering{text: percentText(used), autoColor: thresholdColor(used)}
+				return usage(percentText(used), used)
 			}
-			return rendering{text: bar(used) + " " + percentText(used), autoColor: thresholdColor(used)}
+			return usage(bar(used)+" "+percentText(used), used)
 		},
 	},
 	{
@@ -268,7 +267,7 @@ var kindDefinitions = []kindDefinition{
 		},
 	},
 	{
-		info: KindInfo{Name: "rate5h", Title: "5-hour limit", AutoColor: true,
+		info: KindInfo{Name: "rate5h", Title: "5-hour limit", AutoColor: true, Gradient: true,
 			Source: "rate_limits.five_hour.used_percentage, rate_limits.five_hour.resets_at",
 			Absent: "Only for claude.ai Pro, Max and Ultra subscribers, and only after the session's first response. Claude Code drops the window once its reset time passes.",
 			Styles: []StyleInfo{{"", "percent used"}, {"reset", "percent and time until reset"}, {"bar", "bar and percent"}}},
@@ -280,7 +279,7 @@ var kindDefinitions = []kindDefinition{
 		},
 	},
 	{
-		info: KindInfo{Name: "rate7d", Title: "7-day limit", AutoColor: true,
+		info: KindInfo{Name: "rate7d", Title: "7-day limit", AutoColor: true, Gradient: true,
 			Source: "rate_limits.seven_day.used_percentage, rate_limits.seven_day.resets_at",
 			Absent: "Only for claude.ai Pro, Max and Ultra subscribers, and only after the session's first response. Claude Code drops the window once its reset time passes.",
 			Styles: []StyleInfo{{"", "percent used"}, {"reset", "percent and time until reset"}, {"bar", "bar and percent"}}},
@@ -292,7 +291,7 @@ var kindDefinitions = []kindDefinition{
 		},
 	},
 	{
-		info: KindInfo{Name: "spend", Title: "Spend limit", AutoColor: true,
+		info: KindInfo{Name: "spend", Title: "Spend limit", AutoColor: true, Gradient: true,
 			Source: "rate_limits.spend_limit.used_percentage, resets_at, used_usd, limit_usd, period",
 			Absent: "Only behind a Claude apps gateway that sets a spend limit for you, after the session's first response.",
 			Styles: []StyleInfo{{"", "percent used"}, {"usd", "dollars used / limit"}, {"reset", "percent and time until reset"}, {"period", "period and percent"}}},
@@ -304,7 +303,6 @@ var kindDefinitions = []kindDefinition{
 			if limit.ResetsAt < r.environment.Now.Unix() {
 				return rendering{}
 			}
-			color := thresholdColor(limit.UsedPercentage)
 			text := "spend " + percentText(limit.UsedPercentage)
 			switch {
 			case style == "usd" && limit.UsedUSD != nil && limit.LimitUSD != nil:
@@ -314,7 +312,7 @@ var kindDefinitions = []kindDefinition{
 			case style == "period" && limit.Period != "":
 				text = limit.Period + " " + text
 			}
-			return rendering{text: text, autoColor: color}
+			return usage(text, limit.UsedPercentage)
 		},
 	},
 	{

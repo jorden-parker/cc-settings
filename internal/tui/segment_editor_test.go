@@ -77,14 +77,14 @@ func TestStylePickerPreviewsLiveAndEscRestores(t *testing.T) {
 
 func TestEditPanelChangesEveryOptionOfASegment(t *testing.T) {
 	f := startWithSegments(t, "", statusline.Segment{Kind: "directory"})
-	press(f.model, "enter", "right", "down", "right", "down", "right", "down", "enter")
+	press(f.model, "enter", "right", "down", "right", "down", "enter")
 	typeText(f.model, "in ")
-	press(f.model, "enter")
+	press(f.model, "enter", "down", "right")
 	want := statusline.Segment{Kind: "directory", Style: "path", Color: "red", Bold: true, Prefix: "in "}
 	if got := *f.model.builder.selected(); got != want {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
-	press(f.model, "up", "left", "up", "left", "up", "left")
+	press(f.model, "left", "up", "up", "left", "up", "left")
 	want = statusline.Segment{Kind: "directory", Prefix: "in "}
 	if got := *f.model.builder.selected(); got != want {
 		t.Fatalf("left should step back, got %+v want %+v", got, want)
@@ -167,7 +167,7 @@ func TestHelpInTheBuilderListsItsKeys(t *testing.T) {
 	f.model.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	press(f.model, "?")
 	view := screen(f.model)
-	for _, expected := range []string{"undo", "separator", "padding", "refresh", "add a line", "data source", "install", "ctrl+s"} {
+	for _, expected := range []string{"undo", "separator", "theme", "padding", "refresh", "add a line", "data source", "install", "ctrl+s"} {
 		if !strings.Contains(view, expected) {
 			t.Errorf("builder help lacks %q:\n%s", expected, view)
 		}

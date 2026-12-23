@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type Environment struct {
 	Git      func(directory string) (GitStatus, bool)
 	Ponytail func(claudeConfigDirectory, projectDirectory string) (level string, isInstalled bool)
 	MaxWidth int
+	Theme    string
 }
 
 type StyleInfo struct {
@@ -38,9 +40,10 @@ type KindInfo struct {
 	Absent    string
 	Styles    []StyleInfo
 	AutoColor bool
+	Gradient  bool
 }
 
-var ColorNames = []string{"", "auto", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "gray"}
+var ColorNames = []string{"", "auto", "gradient", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "gray"}
 
 var colorCodes = map[string]string{
 	"red": "31", "green": "32", "yellow": "33", "blue": "34",
@@ -48,14 +51,23 @@ var colorCodes = map[string]string{
 }
 
 const (
-	barWidth       = 10
-	BuiltInSpacing = 2
+	barWidth           = 10
+	filledCell         = '█'
+	emptyCell          = '░'
+	BuiltInSpacing     = 2
+	warningPercentage  = 70
+	criticalPercentage = 90
 )
 
 type rendering struct {
-	text      string
-	autoColor string
-	link      string
+	text       string
+	autoColor  string
+	percentage *float64
+	link       string
+}
+
+func usage(text string, percentage float64) rendering {
+	return rendering{text: text, autoColor: thresholdColor(percentage), percentage: &percentage}
 }
 
 type renderer struct {
@@ -94,9 +106,9 @@ func single(title string) []StyleInfo {
 
 func thresholdColor(percentage float64) string {
 	switch {
-	case percentage >= 90:
+	case percentage >= criticalPercentage:
 		return "red"
-	case percentage >= 70:
+	case percentage >= warningPercentage:
 		return "yellow"
 	}
 	return "green"
@@ -105,7 +117,7 @@ func thresholdColor(percentage float64) string {
 func bar(percentage float64) string {
 	filled := int(math.Round(percentage / 100 * barWidth))
 	filled = max(0, min(barWidth, filled))
-	return strings.Repeat("█", filled) + strings.Repeat("░", barWidth-filled)
+	return strings.Repeat(string(filledCell), filled) + strings.Repeat(string(emptyCell), barWidth-filled)
 }
 
 func percentText(percentage float64) string {
@@ -205,24 +217,65 @@ func (r *renderer) rateWindow(label string, window *RateWindow, style string) re
 	case "bar":
 		text = label + " " + bar(window.UsedPercentage) + " " + percentText(window.UsedPercentage)
 	}
-	return rendering{text: text, autoColor: thresholdColor(window.UsedPercentage)}
+	return usage(text, window.UsedPercentage)
 }
 
-func paint(segment Segment, rendered rendering) string {
-	text := segment.Prefix + rendered.text
+func painted(text string, codes []string) string {
+	if len(codes) == 0 {
+		return text
+	}
+	return "\x1b[" + strings.Join(codes, ";") + "m" + text + "\x1b[0m"
+}
+
+func withCode(codes []string, code string) []string {
+	if code == "" {
+		return codes
+	}
+	return append(slices.Clone(codes), code)
+}
+
+func (t Theme) paintGradient(text string, percentage float64, styleCodes []string) string {
+	var result strings.Builder
+	run, runCode, cell := "", "", 0
+	for _, character := range text {
+		code := t.gradientCode(percentage)
+		switch character {
+		case filledCell:
+			code = t.gradientCode((float64(cell) + 0.5) * 100 / barWidth)
+			cell++
+		case emptyCell:
+			code = t.colorCode("gray")
+		}
+		if code != runCode && run != "" {
+			result.WriteString(painted(run, withCode(styleCodes, runCode)))
+			run = ""
+		}
+		run, runCode = run+string(character), code
+	}
+	result.WriteString(painted(run, withCode(styleCodes, runCode)))
+	return result.String()
+}
+
+func (r *renderer) paint(segment Segment, rendered rendering) string {
+	text := inLetters(segment.Letters, segment.Prefix+rendered.text)
+	theme := ThemeNamed(r.environment.Theme)
 	color := segment.Color
+	if color == "gradient" && (rendered.percentage == nil || theme.IsPlain) {
+		color = "auto"
+	}
 	if color == "auto" {
 		color = rendered.autoColor
 	}
 	var codes []string
-	if segment.Bold {
-		codes = append(codes, "1")
+	for _, style := range TextStyles {
+		if *style.Of(&segment) {
+			codes = append(codes, style.code)
+		}
 	}
-	if code, known := colorCodes[color]; known {
-		codes = append(codes, code)
-	}
-	if len(codes) > 0 {
-		text = "\x1b[" + strings.Join(codes, ";") + "m" + text + "\x1b[0m"
+	if color == "gradient" {
+		text = theme.paintGradient(text, *rendered.percentage, codes)
+	} else {
+		text = painted(text, withCode(codes, theme.colorCode(color)))
 	}
 	if rendered.link != "" {
 		text = "\x1b]8;;" + rendered.link + "\x07" + text + "\x1b]8;;\x07"
@@ -235,7 +288,7 @@ func (r *renderer) segment(segment Segment) string {
 		if segment.Text == "" {
 			return ""
 		}
-		return paint(segment, rendering{text: segment.Text})
+		return r.paint(segment, rendering{text: segment.Text})
 	}
 	for _, definition := range kindDefinitions {
 		if definition.info.Name != segment.Kind {
@@ -245,7 +298,7 @@ func (r *renderer) segment(segment Segment) string {
 		if rendered.text == "" {
 			return ""
 		}
-		return paint(segment, rendered)
+		return r.paint(segment, rendered)
 	}
 	return ""
 }
@@ -285,6 +338,7 @@ func Render(config Config, payload Payload, environment Environment) string {
 }
 
 func Fit(config Config, payload Payload, environment Environment) Fitted {
+	environment.Theme = config.Theme
 	active := &renderer{payload: payload, environment: environment}
 	separator := config.Separator
 	if separator == "" {
@@ -295,7 +349,7 @@ func Fit(config Config, payload Payload, environment Environment) Fitted {
 	if separatorColor == "" {
 		separatorColor = "gray"
 	}
-	styledSeparator := paint(Segment{Color: separatorColor}, rendering{text: separator})
+	styledSeparator := active.paint(Segment{Color: separatorColor}, rendering{text: separator})
 	var fitted Fitted
 	for lineIndex, line := range config.Lines {
 		var parts []string
