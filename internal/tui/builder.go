@@ -20,6 +20,8 @@ const (
 	sourceCaptured   = "captured"
 	sourceTranscript = "transcript"
 	sourceExample    = "example"
+
+	installDraftNotice = "Padding and refresh are saved with the install: press i, then ctrl+s."
 )
 
 var (
@@ -42,6 +44,7 @@ type builder struct {
 	preferredSource string
 	padding         int
 	refreshInterval int
+	installDraft    bool
 	gitResults      map[string]gitResult
 	transcriptPath  string
 	transcriptTime  time.Time
@@ -192,7 +195,64 @@ func (b *builder) transcriptPayload(path string) (statusline.Payload, error) {
 	return payload, nil
 }
 
+func (b *builder) followInstalledSetting() {
+	if installed, _ := b.installState(); !installed {
+		return
+	}
+	padding, _, _ := b.settingInEffect([]string{"statusLine", "padding"})
+	refreshInterval, _, _ := b.settingInEffect([]string{"statusLine", "refreshInterval"})
+	b.padding, b.refreshInterval = numberOf(padding), numberOf(refreshInterval)
+	b.installDraft = false
+}
+
+func (b *builder) changeInstallOptions(m *Model, padding, refreshInterval int) {
+	if padding == b.padding && refreshInterval == b.refreshInterval {
+		return
+	}
+	previousPadding, previousRefreshInterval := b.padding, b.refreshInterval
+	b.padding, b.refreshInterval = padding, refreshInterval
+	if installed, _ := b.installState(); !installed {
+		b.installDraft = true
+		m.say("%s", installDraftNotice)
+		return
+	}
+	_, scope, _ := b.settingInEffect([]string{"statusLine", "command"})
+	current, _ := b.store.Value(scope, []string{"statusLine"})
+	setting := jsondoc.Clone(current).(*jsondoc.Object)
+	b.writeInstallOptions(setting)
+	if err := b.store.Set(scope, []string{"statusLine"}, setting); err != nil {
+		b.padding, b.refreshInterval = previousPadding, previousRefreshInterval
+		m.complain("%v", err)
+		return
+	}
+	m.say("Changed for %s. Press ctrl+s to save.", scope.Name())
+}
+
+func (b *builder) writeInstallOptions(setting *jsondoc.Object) {
+	setting.Set("command", b.command())
+	setOrDeleteNumber(setting, "padding", b.padding)
+	setOrDeleteNumber(setting, "refreshInterval", b.refreshInterval)
+}
+
+func setOrDeleteNumber(setting *jsondoc.Object, key string, value int) {
+	if value == 0 {
+		setting.Delete(key)
+		return
+	}
+	setting.Set(key, json.Number(strconv.Itoa(value)))
+}
+
+func nextRefreshInterval(current int) int {
+	for _, choice := range refreshIntervalChoices {
+		if choice > current {
+			return choice
+		}
+	}
+	return refreshIntervalChoices[0]
+}
+
 func (b *builder) loadPayload() {
+	b.followInstalledSetting()
 	b.gitResults = map[string]gitResult{}
 	start := 0
 	for index, name := range sourceOrder {
@@ -517,16 +577,11 @@ func (b *builder) handleKey(m *Model, name string) tea.Cmd {
 	case "D":
 		b.cycleSource()
 	case "+", "=":
-		b.padding = min(b.padding+1, 10)
+		b.changeInstallOptions(m, min(b.padding+1, 10), b.refreshInterval)
 	case "-", "_":
-		b.padding = max(b.padding-1, 0)
+		b.changeInstallOptions(m, max(b.padding-1, 0), b.refreshInterval)
 	case "R":
-		for index, choice := range refreshIntervalChoices {
-			if choice == b.refreshInterval {
-				b.refreshInterval = refreshIntervalChoices[(index+1)%len(refreshIntervalChoices)]
-				break
-			}
-		}
+		b.changeInstallOptions(m, b.padding, nextRefreshInterval(b.refreshInterval))
 	case "i":
 		b.install(m)
 	case "A":
@@ -584,13 +639,7 @@ func (b *builder) stageInstall(store *settings.Store, scope settings.Scope) erro
 	}
 	setting := jsondoc.NewObject()
 	setting.Set("type", "command")
-	setting.Set("command", b.command())
-	if b.padding > 0 {
-		setting.Set("padding", json.Number(strconv.Itoa(b.padding)))
-	}
-	if b.refreshInterval > 0 {
-		setting.Set("refreshInterval", json.Number(strconv.Itoa(b.refreshInterval)))
-	}
+	b.writeInstallOptions(setting)
 	if b.usesKind("vim") {
 		setting.Set("hideVimModeIndicator", true)
 	}
@@ -598,6 +647,7 @@ func (b *builder) stageInstall(store *settings.Store, scope settings.Scope) erro
 		return err
 	}
 	b.dirty = true
+	b.installDraft = false
 	return nil
 }
 
@@ -629,16 +679,47 @@ func (b *builder) installStatus(m *Model) string {
 			state += " (staged, not saved yet)"
 		}
 		if command != b.command() {
-			state += ". Padding changed: press i to update the command"
+			state += ". Its command is out of date: press i to update it"
 		}
 		return state
 	}
 	return "another status line command is set in " + scope.Name() + " (" + command + "). Press i to replace it in " + m.scope.Name() + "."
 }
 
+func droppedSegmentLabel(segment statusline.Segment) string {
+	if segment.Kind == "text" {
+		return strconv.Quote(segment.Text)
+	}
+	kind, _ := statusline.KindNamed(segment.Kind)
+	return kind.Title
+}
+
+func (b *builder) previewLines(terminalWidth int) []string {
+	contentWidth := statusline.MaxWidthFromColumns(strconv.Itoa(terminalWidth), b.padding)
+	rendered, dropped := statusline.RenderReportingDropped(b.config, b.payload, b.environment(contentWidth))
+	title := fmt.Sprintf("─ Preview · %d columns wide · padding %d ", terminalWidth, b.padding)
+	lines := []string{styleDim.Render(title + strings.Repeat("─", max(0, terminalWidth-statusline.DisplayWidth(title))))}
+	if rendered == "" {
+		return append(lines, styleDim.Render("  (nothing to show: every segment is hidden with this data)"))
+	}
+	indent := strings.Repeat(" ", statusline.BuiltInSpacing+b.padding)
+	for _, previewLine := range strings.Split(rendered, "\n") {
+		if contentWidth > 0 {
+			previewLine = truncate(previewLine, contentWidth)
+		}
+		lines = append(lines, indent+previewLine)
+	}
+	if len(dropped) > 0 {
+		labels := make([]string, len(dropped))
+		for index, segment := range dropped {
+			labels[index] = droppedSegmentLabel(segment)
+		}
+		lines = append(lines, styleWarn.Render("Doesn't fit: "+strings.Join(labels, ", ")))
+	}
+	return lines
+}
+
 func (b *builder) view(m *Model, width, height int) string {
-	previewWidth := max(10, width-2)
-	rendered := statusline.Render(b.config, b.payload, b.environment(previewWidth))
 	lines := []string{styleHeading.Render("Status line builder")}
 	for _, labelLine := range strings.Split(wrap(b.sourceLabel, width), "\n") {
 		labelStyle := styleWarn
@@ -647,16 +728,7 @@ func (b *builder) view(m *Model, width, height int) string {
 		}
 		lines = append(lines, labelStyle.Render(labelLine))
 	}
-	lines = append(lines, styleDim.Render(strings.Repeat("─", width)))
-	if rendered == "" {
-		lines = append(lines, styleDim.Render("  (nothing to show: every segment is hidden with this data)"))
-	}
-	for _, previewLine := range strings.Split(rendered, "\n") {
-		if previewLine != "" {
-			lines = append(lines, "  "+previewLine)
-		}
-	}
-	lines = append(lines, styleDim.Render(strings.Repeat("─", width)))
+	lines = append(lines, "")
 	separator := b.config.Separator
 	if separator == "" {
 		separator = statusline.DefaultSeparator

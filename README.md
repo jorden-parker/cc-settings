@@ -201,6 +201,8 @@ Press `b`. Compose one or more lines from segments, choose a style and colour fo
 
 The status line is rendered by this same binary: installing sets `statusLine.command` to `cc-settings statusline`, which reads the JSON Claude Code sends on stdin and prints the line. The preview and the real status line share one code path.
 
+The preview sits at the bottom of the screen and spans the whole terminal, so it is fitted to the same width as a Claude Code session in a terminal of that size. It includes the spacing Claude Code adds on each side and your padding, and it stays visible while you pick a segment or a style. When a line is too long, a "Doesn't fit" line names the segments that were dropped.
+
 ### Where the preview data comes from
 
 The builder says which source it is using:
@@ -263,9 +265,11 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `s`, `c`, `B`, `p` | next style, cycle colour, toggle bold, edit prefix |
 | `S` | cycle the separator |
 | `D` | switch the preview data source |
-| `+` `-`, `R` | padding, refresh interval |
+| `+` `-`, `R` | padding, refresh interval; both count as unsaved changes (see below) |
 | `i` | stage the install in the active scope, or in the active `--file` tab; `ctrl+s` saves it |
 | `A` | use this status line in all configs (user settings and every `--file` file); asks first |
+
+Padding and the refresh interval are part of the `statusLine` setting, not of the layout. If the status line is already installed, changing them updates the setting in the file it is installed in, and `ctrl+s` saves it. If it is not installed, they are saved with the install: press `i`, then `ctrl+s`. Quitting before that asks first.
 
 Claude Code's own layout is stored in `~/.config/cc-settings/statusline.json` (`XDG_CONFIG_HOME` is honoured). A file opened with `--file` gets its own layout in `~/.config/cc-settings/statuslines/`, and the command installed in that file names it: `cc-settings statusline --config <layout>`. Changing one layout never changes another.
 

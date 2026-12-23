@@ -348,7 +348,7 @@ func (m *Model) complain(format string, arguments ...any) {
 }
 
 func (m *Model) unsavedCount() int {
-	return m.store.PendingCount() + len(m.unsavedBuilders())
+	return m.store.PendingCount() + len(m.buildersWhere(func(b *builder) bool { return b.dirty || b.installDraft }))
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -645,17 +645,17 @@ func (m *Model) builderFor(scope settings.Scope) *builder {
 	return built
 }
 
-func (m *Model) unsavedBuilders() []*builder {
-	var unsaved []*builder
+func (m *Model) buildersWhere(matches func(*builder) bool) []*builder {
+	var matching []*builder
 	for _, built := range m.builders {
-		if built.dirty {
-			unsaved = append(unsaved, built)
+		if matches(built) {
+			matching = append(matching, built)
 		}
 	}
-	slices.SortFunc(unsaved, func(left, right *builder) int {
+	slices.SortFunc(matching, func(left, right *builder) int {
 		return strings.Compare(left.options.ConfigPath, right.options.ConfigPath)
 	})
-	return unsaved
+	return matching
 }
 
 func (m *Model) valueInEffect(path []string) (any, settings.Scope, bool) {
@@ -725,7 +725,7 @@ func (m *Model) save() bool {
 		m.complain("Save failed: %v", err)
 		return false
 	}
-	for _, unsaved := range m.unsavedBuilders() {
+	for _, unsaved := range m.buildersWhere(func(b *builder) bool { return b.dirty }) {
 		if err := unsaved.saveLayout(); err != nil {
 			m.complain("Saving the status line layout failed: %v", err)
 			return false
@@ -733,6 +733,14 @@ func (m *Model) save() bool {
 		written = append(written, unsaved.options.ConfigPath)
 	}
 	m.rebuildRows()
+	if drafts := m.buildersWhere(func(b *builder) bool { return b.installDraft }); len(drafts) > 0 {
+		if len(written) == 0 {
+			m.complain("%s", installDraftNotice)
+		} else {
+			m.complain("Saved %s. %s", strings.Join(written, ", "), installDraftNotice)
+		}
+		return false
+	}
 	if len(written) == 0 {
 		m.say("Nothing to save.")
 		return true

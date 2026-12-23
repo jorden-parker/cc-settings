@@ -332,6 +332,27 @@ func TestTrailingSegmentsAreDroppedToFitTheWidth(t *testing.T) {
 	}
 }
 
+func TestDroppedSegmentsAreReportedInLayoutOrder(t *testing.T) {
+	payload := loadPayload(t, "payload.json")
+	config := Config{Separator: " | ", Lines: [][]Segment{
+		{{Kind: "model"}, {Kind: "text"}, {Kind: "directory", Style: "path"}, {Kind: "cost"}},
+		{{Kind: "version"}},
+	}}
+	environment := plainEnvironment()
+	environment.MaxWidth = 12
+	rendered, dropped := RenderReportingDropped(config, payload, environment)
+	if rendered != Render(config, payload, environment) {
+		t.Fatalf("the preview must match the real status line, got %q", rendered)
+	}
+	if len(dropped) != 2 || dropped[0].Kind != "directory" || dropped[1].Kind != "cost" {
+		t.Fatalf("only segments that have data and do not fit are dropped, got %+v", dropped)
+	}
+	environment.MaxWidth = 0
+	if _, dropped := RenderReportingDropped(config, payload, environment); len(dropped) != 0 {
+		t.Fatalf("nothing is dropped without a width, got %+v", dropped)
+	}
+}
+
 func TestMaxWidthFromColumns(t *testing.T) {
 	cases := []struct {
 		columns string

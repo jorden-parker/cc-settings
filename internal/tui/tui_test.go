@@ -1188,7 +1188,8 @@ func TestHelpAndHintsFollowTheOpenTabs(t *testing.T) {
 }
 
 func builderText(m *Model) string {
-	return strings.Join(strings.Fields(statusline.StripControlSequences(m.builder.view(m, 400, 80))), " ")
+	shown := m.builder.view(m, 400, 80) + "\n" + strings.Join(m.builder.previewLines(400), "\n")
+	return strings.Join(strings.Fields(statusline.StripControlSequences(shown)), " ")
 }
 
 func captureFixtureFile(t *testing.T, f fixture, name string, age time.Duration) {

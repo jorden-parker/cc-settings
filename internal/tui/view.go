@@ -91,6 +91,12 @@ func (m *Model) View() tea.View {
 func (m *Model) render() string {
 	width, height := max(m.width, 24), max(m.height, 8)
 	bodyHeight := height - 4
+	var preview []string
+	if m.showingBuilder() {
+		preview = m.builder.previewLines(width)
+		preview = fitLines(preview, width, min(len(preview), bodyHeight/2))
+		bodyHeight -= len(preview)
+	}
 	sidebarWidth := max(16, min(36, width*3/10))
 	mainWidth := width - sidebarWidth - 3
 	sidebar := fitLines(m.sidebarLines(sidebarWidth, bodyHeight), sidebarWidth, bodyHeight)
@@ -100,6 +106,7 @@ func (m *Model) render() string {
 	for index := 0; index < bodyHeight; index++ {
 		lines = append(lines, padRight(sidebar[index], sidebarWidth)+divider+body[index])
 	}
+	lines = append(lines, preview...)
 	lines = append(lines, truncate(styleDim.Render(m.hintLine()), width), truncate(m.messageLine(), width))
 	return strings.Join(lines, "\n")
 }

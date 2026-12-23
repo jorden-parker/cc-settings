@@ -47,7 +47,10 @@ var colorCodes = map[string]string{
 	"magenta": "35", "cyan": "36", "white": "37", "gray": "90",
 }
 
-const barWidth = 10
+const (
+	barWidth       = 10
+	BuiltInSpacing = 2
+)
 
 type rendering struct {
 	text      string
@@ -252,6 +255,11 @@ func RenderSegment(segment Segment, payload Payload, environment Environment) st
 }
 
 func Render(config Config, payload Payload, environment Environment) string {
+	rendered, _ := RenderReportingDropped(config, payload, environment)
+	return rendered
+}
+
+func RenderReportingDropped(config Config, payload Payload, environment Environment) (string, []Segment) {
 	active := &renderer{payload: payload, environment: environment}
 	separator := config.Separator
 	if separator == "" {
@@ -259,23 +267,27 @@ func Render(config Config, payload Payload, environment Environment) string {
 	}
 	styledSeparator := "\x1b[90m" + separator + "\x1b[0m"
 	var lines []string
+	var dropped []Segment
 	for _, line := range config.Lines {
 		var parts []string
+		var shown []Segment
 		for _, segment := range line {
 			if rendered := active.segment(segment); rendered != "" {
 				parts = append(parts, rendered)
+				shown = append(shown, segment)
 			}
 		}
 		if environment.MaxWidth > 0 {
 			for len(parts) > 1 && ansi.StringWidth(strings.Join(parts, separator)) > environment.MaxWidth {
 				parts = parts[:len(parts)-1]
 			}
+			dropped = append(dropped, shown[len(parts):]...)
 		}
 		if len(parts) > 0 {
 			lines = append(lines, strings.Join(parts, styledSeparator))
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), dropped
 }
 
 func MaxWidthFromColumns(columns string, padding int) int {
@@ -283,7 +295,7 @@ func MaxWidthFromColumns(columns string, padding int) int {
 	if err != nil {
 		return 0
 	}
-	return max(0, width-4-2*padding)
+	return max(0, width-2*(BuiltInSpacing+padding))
 }
 
 func StripControlSequences(text string) string {
