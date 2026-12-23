@@ -71,6 +71,7 @@ func usage(text string, percentage float64) rendering {
 }
 
 type renderer struct {
+	isBlock     bool
 	payload     Payload
 	environment Environment
 	git         GitStatus
@@ -234,7 +235,7 @@ func withCode(codes []string, code string) []string {
 	return append(slices.Clone(codes), code)
 }
 
-func (t Theme) paintGradient(text string, percentage float64, styleCodes []string) string {
+func (t Theme) paintGradient(text string, percentage float64, styleCodes []string, emptyCellCode string) string {
 	var result strings.Builder
 	run, runCode, cell := "", "", 0
 	for _, character := range text {
@@ -244,7 +245,7 @@ func (t Theme) paintGradient(text string, percentage float64, styleCodes []strin
 			code = t.gradientCode((float64(cell) + 0.5) * 100 / barWidth)
 			cell++
 		case emptyCell:
-			code = t.colorCode("gray")
+			code = emptyCellCode
 		}
 		if code != runCode && run != "" {
 			result.WriteString(painted(run, withCode(styleCodes, runCode)))
@@ -256,7 +257,7 @@ func (t Theme) paintGradient(text string, percentage float64, styleCodes []strin
 	return result.String()
 }
 
-func (r *renderer) paint(segment Segment, rendered rendering) string {
+func (r *renderer) paint(segment Segment, rendered rendering) piece {
 	text := inLetters(segment.Letters, segment.Prefix+rendered.text)
 	theme := ThemeNamed(r.environment.Theme)
 	color := segment.Color
@@ -266,27 +267,45 @@ func (r *renderer) paint(segment Segment, rendered rendering) string {
 	if color == "auto" {
 		color = rendered.autoColor
 	}
+	var ink, fill string
+	emptyCellCode := theme.colorCode("gray")
+	if r.isBlock {
+		ink, fill = theme.blockCodes(color)
+		if segment.Inverted {
+			ink, fill = fill, ink
+			segment.Inverted = false
+		}
+		text = " " + text + " "
+		emptyCellCode = ink
+	}
 	var codes []string
 	for _, style := range TextStyles {
 		if *style.Of(&segment) {
 			codes = append(codes, style.code)
 		}
 	}
-	if color == "gradient" {
-		text = theme.paintGradient(text, *rendered.percentage, codes)
-	} else {
+	width := ansi.StringWidth(text)
+	switch {
+	case color == "gradient":
+		if r.isBlock {
+			codes = append(codes, behindText(fill))
+		}
+		text = theme.paintGradient(text, *rendered.percentage, codes, emptyCellCode)
+	case r.isBlock:
+		text = painted(text, append(codes, ink, behindText(fill)))
+	default:
 		text = painted(text, withCode(codes, theme.colorCode(color)))
 	}
 	if rendered.link != "" {
 		text = "\x1b]8;;" + rendered.link + "\x07" + text + "\x1b]8;;\x07"
 	}
-	return text
+	return piece{text: text, ink: ink, fill: fill, width: width}
 }
 
-func (r *renderer) segment(segment Segment) string {
+func (r *renderer) segment(segment Segment) piece {
 	if segment.Kind == "text" {
 		if segment.Text == "" {
-			return ""
+			return piece{}
 		}
 		return r.paint(segment, rendering{text: segment.Text})
 	}
@@ -296,15 +315,15 @@ func (r *renderer) segment(segment Segment) string {
 		}
 		rendered := definition.render(r, segment.Style)
 		if rendered.text == "" {
-			return ""
+			return piece{}
 		}
 		return r.paint(segment, rendered)
 	}
-	return ""
+	return piece{}
 }
 
 func RenderSegment(segment Segment, payload Payload, environment Environment) string {
-	return (&renderer{payload: payload, environment: environment}).segment(segment)
+	return (&renderer{payload: payload, environment: environment}).segment(segment).text
 }
 
 type ShownSegment struct {
@@ -320,8 +339,10 @@ type FittedLine struct {
 }
 
 type Fitted struct {
-	Lines   []FittedLine
-	Dropped []Segment
+	Lines     []FittedLine
+	Dropped   []Segment
+	EdgeAbove string
+	EdgeBelow string
 }
 
 func Render(config Config, payload Payload, environment Environment) string {
@@ -334,8 +355,14 @@ func Render(config Config, payload Payload, environment Environment) string {
 		indent = "\x1b[0m" + strings.Repeat(" ", config.PaddingLeft)
 	}
 	lines := BlankRows(config.PaddingAbove)
+	if fitted.EdgeAbove != "" {
+		lines = append(lines, indent+fitted.EdgeAbove)
+	}
 	for _, line := range fitted.Lines {
 		lines = append(lines, indent+line.Text)
+	}
+	if fitted.EdgeBelow != "" {
+		lines = append(lines, indent+fitted.EdgeBelow)
 	}
 	return strings.Join(append(lines, BlankRows(config.PaddingBelow)...), "\n")
 }
@@ -343,44 +370,65 @@ func Render(config Config, payload Payload, environment Environment) string {
 func Fit(config Config, payload Payload, environment Environment) Fitted {
 	environment.Theme = config.Theme
 	environment.MaxWidth = config.WidthInside(environment.MaxWidth)
-	active := &renderer{payload: payload, environment: environment}
+	blocks, hasBlocks := config.BlockStyle()
+	active := &renderer{payload: payload, environment: environment, isBlock: hasBlocks}
 	separator := config.Separator
 	if separator == "" {
 		separator = DefaultSeparator
 	}
-	separatorWidth := ansi.StringWidth(separator)
 	separatorColor := config.SeparatorColor
 	if separatorColor == "" {
 		separatorColor = "gray"
 	}
-	styledSeparator := active.paint(Segment{Color: separatorColor}, rendering{text: separator})
+	separatorWidth := ansi.StringWidth(separator)
+	styledSeparator := (&renderer{environment: environment}).paint(Segment{Color: separatorColor}, rendering{text: separator}).text
+	if hasBlocks {
+		separatorWidth = ansi.StringWidth(blocks.joint)
+	}
+	endWidth := ansi.StringWidth(blocks.end)
+	var shownPieces [][]piece
 	var fitted Fitted
 	for lineIndex, line := range config.Lines {
 		var parts []string
+		var pieces []piece
 		var shown []ShownSegment
 		width := 0
 		isFull := false
 		for segmentIndex, segment := range line {
 			rendered := active.segment(segment)
-			if rendered == "" {
+			if rendered.text == "" {
 				continue
 			}
 			start := width
 			if len(parts) > 0 {
 				start += separatorWidth
 			}
-			end := start + ansi.StringWidth(rendered)
-			isFull = isFull || len(parts) > 0 && environment.MaxWidth > 0 && end > environment.MaxWidth
+			end := start + rendered.width
+			isFull = isFull || len(parts) > 0 && environment.MaxWidth > 0 && end+endWidth > environment.MaxWidth
 			if isFull {
 				fitted.Dropped = append(fitted.Dropped, segment)
 				continue
 			}
-			parts = append(parts, rendered)
+			parts = append(parts, rendered.text)
+			pieces = append(pieces, rendered)
 			shown = append(shown, ShownSegment{Index: segmentIndex, Start: start, Width: end - start})
 			width = end
 		}
 		if len(parts) > 0 {
-			fitted.Lines = append(fitted.Lines, FittedLine{Index: lineIndex, Text: strings.Join(parts, styledSeparator), Shown: shown})
+			text := strings.Join(parts, styledSeparator)
+			if hasBlocks {
+				text = blocks.join(pieces)
+			}
+			fitted.Lines = append(fitted.Lines, FittedLine{Index: lineIndex, Text: text, Shown: shown})
+			shownPieces = append(shownPieces, pieces)
+		}
+	}
+	if hasBlocks && len(shownPieces) > 0 {
+		if config.EdgeAbove > 0 {
+			fitted.EdgeAbove = blocks.edgeAbove(shownPieces[0], config.EdgeAbove)
+		}
+		if config.EdgeBelow > 0 {
+			fitted.EdgeBelow = blocks.edgeBelow(shownPieces[len(shownPieces)-1], config.EdgeBelow)
 		}
 	}
 	return fitted

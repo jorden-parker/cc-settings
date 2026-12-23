@@ -264,7 +264,7 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 | `enter` | open the edit panel: style, colour, prefix (or text), text styles and letters of the segment in one place |
 | `s`, `c`, `B`, `p` | shortcuts for the same options: next style, next colour, toggle bold, edit prefix |
 | `t` | choose a theme (see [Themes and text styles](#themes-and-text-styles)) |
-| `S` | choose the separator from a list, type your own, or change its colour |
+| `S` | choose coloured blocks or a separator from a list, type your own separator, or change its colour |
 | `v` | open the spacing panel: left, right, above and below, each on its own or in pairs |
 | `u` | undo the last layout change; everything done in one visit to the edit panel is one change |
 | `?` | list every builder key |
@@ -277,6 +277,8 @@ Lines are fitted to the width Claude Code reports in `COLUMNS` by dropping trail
 In the edit panel, `↑` `↓` choose an option, `←` `→` change it, `enter` opens the full list or a text field, and `esc` closes the panel. In the style, colour, theme and separator lists the preview follows the highlighted choice: `enter` keeps it and `esc` puts the old one back.
 
 In the spacing panel, `↑` `↓` choose a side and `←` `→` change that side alone. Hold `shift` to change it and the opposite side together. Left and right go up to 10 columns, above and below up to 3 rows. Space on the right is kept free rather than drawn, so it shows only when a long line drops segments sooner.
+
+A terminal cannot draw between its rows, so whole rows are the smallest padding. With [coloured blocks](#coloured-blocks), the panel also has a top and a bottom edge, which grow the blocks in eighths of a row.
 
 Spacing is saved with the layout, not in Claude Code's own `padding` setting, which always applies to both sides. If your setting already has a `padding`, the preview includes it, and the first change you make in the builder moves it into the layout. Claude Code trims plain blank space from a status line, so left padding starts with a colour reset code and blank rows hold one blank braille character (U+2800).
 
@@ -297,6 +299,17 @@ The edit panel also offers:
 - **Letters**: bold sans, italic sans, monospace, script or gothic. These are lookalike Unicode characters, because a program cannot change the terminal's font. Only A to Z and, in bold sans and monospace, digits have them. Screen readers may read them badly, and searching for the normal text will not find them.
 
 Without a theme, Claude Code shows uncoloured text in gray, and which gray depends on its own `theme` setting. The preview does the same.
+
+### Coloured blocks
+
+The first two choices in the separator list (`S`) put each segment's colour behind its text:
+
+- **Flat blocks** leave one column between segments.
+- **Powerline blocks** join them with arrows, which need a [Nerd Font](https://www.nerdfonts.com) or a terminal that draws the arrows itself.
+
+A segment without a colour gets a gray block. With a theme, the text is dark or white, whichever is easier to read on that block. Without one it is black, or white on gray, because the exact shades are up to your terminal. Inverted swaps the block and the text colour.
+
+The top and bottom edge in the spacing panel (`v`) add up to one row of block colour above the first line and below the last, in steps of an eighth. Each edge takes up a whole terminal row, whatever its height.
 
 ## Keeping the lists current
 

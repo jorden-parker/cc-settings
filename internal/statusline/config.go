@@ -32,6 +32,9 @@ type Segment struct {
 
 type Config struct {
 	Theme                 string      `json:"theme,omitempty"`
+	Blocks                string      `json:"blocks,omitempty"`
+	EdgeAbove             int         `json:"edgeAbove,omitempty"`
+	EdgeBelow             int         `json:"edgeBelow,omitempty"`
 	PaddingLeft           int         `json:"paddingLeft,omitempty"`
 	PaddingRight          int         `json:"paddingRight,omitempty"`
 	PaddingAbove          int         `json:"paddingAbove,omitempty"`
@@ -44,6 +47,7 @@ type Config struct {
 
 const (
 	DefaultSeparator   = " │ "
+	MaxEdge            = 8
 	MaxSidePadding     = 10
 	MaxVerticalPadding = 3
 	blankRow           = "\u2800"
@@ -65,6 +69,8 @@ func (c Config) withSafePadding() Config {
 		c.PaddingAbove, c.PaddingBelow = c.LegacyVerticalPadding, c.LegacyVerticalPadding
 		c.LegacyVerticalPadding = 0
 	}
+	c.EdgeAbove = max(0, min(c.EdgeAbove, MaxEdge))
+	c.EdgeBelow = max(0, min(c.EdgeBelow, MaxEdge))
 	c.PaddingLeft = max(0, min(c.PaddingLeft, MaxSidePadding))
 	c.PaddingRight = max(0, min(c.PaddingRight, MaxSidePadding))
 	c.PaddingAbove = max(0, min(c.PaddingAbove, MaxVerticalPadding))

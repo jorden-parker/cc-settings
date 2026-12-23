@@ -699,12 +699,21 @@ func (b *builder) previewLines(terminalWidth int, marksSelection bool) []string 
 	insideWidth := b.config.WidthInside(contentWidth)
 	lines = append(lines, statusline.BlankRows(b.config.PaddingAbove)...)
 	baseCode := b.defaultTextCode()
-	for _, line := range fitted.Lines {
-		text := line.Text
+	fitInside := func(text string) string {
 		if insideWidth > 0 {
-			text = truncate(text, insideWidth)
+			return truncate(text, insideWidth)
 		}
+		return text
+	}
+	if fitted.EdgeAbove != "" {
+		lines = append(lines, indent+fitInside(fitted.EdgeAbove))
+	}
+	for index, line := range fitted.Lines {
+		text := fitInside(line.Text)
 		lines = append(lines, indent+onBaseColor(text, baseCode))
+		if index == len(fitted.Lines)-1 && fitted.EdgeBelow != "" {
+			lines = append(lines, indent+fitInside(fitted.EdgeBelow))
+		}
 		for _, shown := range line.Shown {
 			if marksSelection && line.Index == b.line && shown.Index == b.segment {
 				width := min(shown.Width, statusline.DisplayWidth(text)-shown.Start)
@@ -734,7 +743,7 @@ func (b *builder) view(m *Model, width, height int) string {
 	}
 	lines = append(lines, "")
 	const layoutHeading = "Layout   "
-	layoutOptions := wrapItems([]string{"theme " + statusline.ThemeNamed(b.config.Theme).Title + " (t)", fmt.Sprintf("separator %q (S)", b.separatorInUse()), "spacing " + b.paddingSummary() + " (v)", "dimmed: no data now"}, width-len(layoutHeading))
+	layoutOptions := wrapItems([]string{"theme " + statusline.ThemeNamed(b.config.Theme).Title + " (t)", b.separatorSummary(), "spacing " + b.paddingSummary() + " (v)", "dimmed: no data now"}, width-len(layoutHeading))
 	for index, optionLine := range layoutOptions {
 		heading := strings.Repeat(" ", len(layoutHeading))
 		if index == 0 {

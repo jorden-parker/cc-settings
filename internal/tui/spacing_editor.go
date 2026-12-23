@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,19 +17,28 @@ const (
 	sideRight
 	sideAbove
 	sideBelow
+	edgeTop
+	edgeBottom
 	sideCount
 )
 
-var sideTitles = [sideCount]string{"Left", "Right", "Above", "Below"}
+var sideTitles = [sideCount]string{"Left", "Right", "Above", "Below", "Top edge", "Bottom edge"}
 
-var sideLimits = [sideCount]int{statusline.MaxSidePadding, statusline.MaxSidePadding, statusline.MaxVerticalPadding, statusline.MaxVerticalPadding}
+var sideLimits = [sideCount]int{statusline.MaxSidePadding, statusline.MaxSidePadding, statusline.MaxVerticalPadding, statusline.MaxVerticalPadding, statusline.MaxEdge, statusline.MaxEdge}
 
 func (s side) opposite() side {
 	return s ^ 1
 }
 
 func (b *builder) paddingBySide() [sideCount]int {
-	return [sideCount]int{b.padding + b.config.PaddingLeft, b.padding + b.config.PaddingRight, b.config.PaddingAbove, b.config.PaddingBelow}
+	return [sideCount]int{b.padding + b.config.PaddingLeft, b.padding + b.config.PaddingRight, b.config.PaddingAbove, b.config.PaddingBelow, b.config.EdgeAbove, b.config.EdgeBelow}
+}
+
+func (b *builder) sidesInUse() side {
+	if _, hasBlocks := b.config.BlockStyle(); hasBlocks {
+		return sideCount
+	}
+	return edgeTop
 }
 
 func (b *builder) changePadding(m *Model, changed side, offset int, bothSides bool) {
@@ -46,6 +56,7 @@ func (b *builder) changePadding(m *Model, changed side, offset int, bothSides bo
 	}
 	b.config.PaddingLeft, b.config.PaddingRight = after[sideLeft], after[sideRight]
 	b.config.PaddingAbove, b.config.PaddingBelow = after[sideAbove], after[sideBelow]
+	b.config.EdgeAbove, b.config.EdgeBelow = after[edgeTop], after[edgeBottom]
 	b.dirty = true
 }
 
@@ -73,9 +84,12 @@ func (b *builder) movePaddingIntoTheLayout(m *Model) bool {
 
 func (b *builder) paddingSummary() string {
 	padding := b.paddingBySide()
-	parts := make([]string, sideCount)
-	for index, title := range sideTitles {
-		parts[index] = fmt.Sprintf("%s %d", strings.ToLower(title), padding[index])
+	parts := make([]string, b.sidesInUse())
+	for index := range parts {
+		parts[index] = strings.ToLower(sideTitles[index]) + " " + strconv.Itoa(padding[index])
+		if side(index) >= edgeTop {
+			parts[index] += "/8"
+		}
 	}
 	return strings.Join(parts, ", ")
 }
@@ -94,7 +108,7 @@ func (s *spacingEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
 	case "up", "k":
 		s.cursor = max(0, s.cursor-1)
 	case "down", "j":
-		s.cursor = min(sideCount-1, s.cursor+1)
+		s.cursor = min(s.builder.sidesInUse()-1, s.cursor+1)
 	case "left", "h", "-":
 		s.builder.changePadding(m, s.cursor, -1, false)
 	case "right", "l", "+", "=":
@@ -116,17 +130,24 @@ func (s *spacingEditor) hints() string {
 func (s *spacingEditor) view(width, height int) string {
 	lines := []string{styleHeading.Render("Spacing around the status line"), ""}
 	padding := s.builder.paddingBySide()
-	for index, title := range sideTitles {
+	for index, title := range sideTitles[:s.builder.sidesInUse()] {
 		marker, labelStyle := "  ", styleNormal
 		if side(index) == s.cursor {
 			marker, labelStyle = styleAccent.Render("▸ "), styleSelected
 		}
 		amount := countLabel(padding[index], "column", "columns")
-		if side(index) >= sideAbove {
+		switch {
+		case side(index) >= edgeTop:
+			amount = fmt.Sprintf("%d/8 row", padding[index])
+		case side(index) >= sideAbove:
 			amount = countLabel(padding[index], "row", "rows")
 		}
-		lines = append(lines, marker+labelStyle.Render(fmt.Sprintf("%-7s", title))+amount)
+		lines = append(lines, marker+labelStyle.Render(fmt.Sprintf("%-12s", title))+amount)
 	}
-	lines = append(lines, "", styleDim.Render(wrap("←→ changes one side; hold shift to change it and the opposite side together. Space on the right is kept free, so it shows only when a long line drops segments sooner.", width)))
+	note := "←→ changes one side; hold shift to change it and the opposite side together. Space on the right is kept free, so it shows only when a long line drops segments sooner."
+	if s.builder.sidesInUse() == sideCount {
+		note = "Edges extend the coloured blocks in eighths of a row. " + note
+	}
+	lines = append(lines, "", styleDim.Render(wrap(note, width)))
 	return strings.Join(lines, "\n")
 }

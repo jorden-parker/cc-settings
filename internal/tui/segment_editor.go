@@ -291,16 +291,34 @@ func (b *builder) separatorInUse() string {
 	return b.config.Separator
 }
 
+func (b *builder) separatorSummary() string {
+	if style, hasBlocks := b.config.BlockStyle(); hasBlocks {
+		title, _, _ := strings.Cut(style.Title, ",")
+		return title + " (S)"
+	}
+	return fmt.Sprintf("separator %q (S)", b.separatorInUse())
+}
+
 func (b *builder) separatorPicker() editor {
-	original := b.config.Separator
+	original, originalBlocks := b.config.Separator, b.config.Blocks
 	inUse := b.separatorInUse()
-	ownText, colour := len(statusline.Separators), len(statusline.Separators)+1
+	_, hasBlocks := b.config.BlockStyle()
+	firstSeparator := len(statusline.BlockStyles)
+	ownText := firstSeparator + len(statusline.Separators)
+	colour := ownText + 1
 	options := make([]pickerOption, 0, colour+1)
 	chosen := ownText
+	for index, style := range statusline.BlockStyles {
+		sample := statusline.Config{Theme: b.config.Theme, Blocks: style.Name, Lines: [][]statusline.Segment{{{Kind: "text", Text: "one", Color: "cyan"}, {Kind: "text", Text: "two", Color: "magenta"}}}}
+		options = append(options, pickerOption{label: style.Title, description: statusline.Render(sample, statusline.Payload{}, statusline.Environment{})})
+		if style.Name == originalBlocks {
+			chosen = index
+		}
+	}
 	for index, separator := range statusline.Separators {
 		options = append(options, pickerOption{label: separator.Title, description: "one" + separator.Text + "two"})
-		if separator.Text == inUse {
-			chosen = index
+		if separator.Text == inUse && !hasBlocks {
+			chosen = firstSeparator + index
 		}
 	}
 	ownDescription := "type any text"
@@ -310,17 +328,17 @@ func (b *builder) separatorPicker() editor {
 	options = append(options,
 		pickerOption{label: "your own", description: ownDescription},
 		pickerOption{label: "Colour", description: "now " + separatorColorInUse(b.config)})
-	picker := &pickerEditor{heading: "Separator between segments", options: options, cursor: chosen}
+	picker := &pickerEditor{heading: "Separator or blocks between segments", options: options, cursor: chosen}
 	picker.highlight = func(index int) {
-		b.config.Separator = original
-		if index < ownText {
-			b.config.Separator = statusline.Separators[index].Text
-		}
-		if b.config.Separator == inUse {
-			b.config.Separator = original
+		b.config.Separator, b.config.Blocks = original, ""
+		switch {
+		case index < firstSeparator:
+			b.config.Blocks = statusline.BlockStyles[index].Name
+		case index < ownText && statusline.Separators[index-firstSeparator].Text != inUse:
+			b.config.Separator = statusline.Separators[index-firstSeparator].Text
 		}
 	}
-	picker.cancel = func() { b.config.Separator = original }
+	picker.cancel = func() { b.config.Separator, b.config.Blocks = original, originalBlocks }
 	picker.choose = func(_ *Model, index int) editor {
 		picker.highlight(index)
 		switch index {
@@ -329,7 +347,7 @@ func (b *builder) separatorPicker() editor {
 		case colour:
 			return b.separatorColorPicker(picker)
 		}
-		b.dirty = b.dirty || b.config.Separator != original
+		b.dirty = b.dirty || b.config.Separator != original || b.config.Blocks != originalBlocks
 		return nil
 	}
 	return picker

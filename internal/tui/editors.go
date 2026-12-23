@@ -633,7 +633,7 @@ var builderKeys = [][2]string{
 	{"enter", "edit the segment: style, colour, prefix, text styles, letters"},
 	{"s c B p", "next style, next colour, bold, prefix"},
 	{"t", "choose a theme"},
-	{"S", "choose the separator and its colour"},
+	{"S", "separator or coloured blocks"},
 	{"u", "undo the last layout change"},
 	{"v", "spacing: left, right, above, below"},
 	{"+ -", "padding on the left and right together"},
