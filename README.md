@@ -154,6 +154,8 @@ The **Tools** section holds the settings the reference files under Tools, follow
 So to disable a tool, press `enter` on it and choose `deny`. `x` unsets it, `u` reverts an unsaved change and `A` applies the value to all configs, as for any setting.
 
 - Other rules in those lists, such as `Read(./.env)`, are kept. A tool has one value per file: choosing a new one moves its name to the other list.
+- Choosing `deny` also removes every allow rule for that tool from the same file, including rules for part of it such as `Bash(npm test)`, because Claude never sees a denied tool. The message says how many rules went, and `u` brings them back until you save. `ask` and `deny` rules for part of the tool stay.
+- If another of your settings files (User, Project or Local) still allows the tool, cc-settings asks whether to remove it from `permissions.allow` there too. `y` removes it; any other key keeps it. The tool is denied either way, because `deny` wins across files.
 - `Bash(*)` counts as a rule for the whole tool, the same as `Bash`. A rule for part of a tool, such as `Bash(rm *)`, does not; edit those in the lists under Permission settings.
 - A value set in another settings file is shown dimmed with that file's name, for example `deny ← User`. Across files `deny` beats `ask`, and `ask` beats `allow`; the detail pane says which one wins.
 - A rule for something that is not in the reference is listed after the tools: an MCP tool (`mcp__github__create_issue`), a whole MCP server (`mcp__github`) or a pattern (`mcp__*`). Tools a pattern covers show it, for example `deny ← rule mcp__*`.

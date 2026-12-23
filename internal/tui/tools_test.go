@@ -2,6 +2,8 @@ package tui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -459,5 +461,135 @@ func TestHelpExplainsTools(t *testing.T) {
 	selectSection(t, f.model, "Tools")
 	if hints := screen(f.model); !strings.Contains(hints, "enter edit") || !strings.Contains(hints, "x unset") {
 		t.Fatalf("tools use the same keys as every other setting:\n%s", hints)
+	}
+}
+
+func TestDenyingAnAllowedToolTakesItOutOfPermissionsAllow(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"allow": ["Bash", "WebFetch(*)", "mcp__github__create_issue", "Read(./notes/**)"]}}`)
+	openTool(t, f.model, "Bash")
+	setTool(t, f.model, "Bash", "deny")
+	setTool(t, f.model, "WebFetch", "deny")
+	press(f.model, "a")
+	typeText(f.model, "mcp__github__create_issue=deny")
+	press(f.model, "enter")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Read(./notes/**)")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Bash", "WebFetch", "mcp__github__create_issue")
+	press(f.model, "ctrl+s")
+	saved := fileBytes(t, f.userPath)
+	_, allowAndAfter, _ := strings.Cut(saved, `"allow"`)
+	allowList, _, _ := strings.Cut(allowAndAfter, "]")
+	for _, denied := range []string{"Bash", "WebFetch", "mcp__github__create_issue"} {
+		if strings.Contains(allowList, denied) {
+			t.Fatalf("%s is denied, so the saved allow list must not keep it: %s", denied, saved)
+		}
+	}
+}
+
+func TestDenyingTheLastAllowedToolRemovesTheAllowList(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"allow": ["Bash"]}}`)
+	openTool(t, f.model, "Bash")
+	setTool(t, f.model, "Bash", "deny")
+	press(f.model, "ctrl+s")
+	if saved := fileBytes(t, f.userPath); strings.Contains(saved, "allow") || !strings.Contains(saved, `"Bash"`) {
+		t.Fatalf("saved file: %s", saved)
+	}
+}
+
+func TestAToolSavedAsBothDeniedAndAllowedLosesItsAllowRuleWhenDeniedAgain(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"deny": ["Bash"], "allow": ["Bash", "Read"]}}`)
+	openTool(t, f.model, "Bash")
+	setTool(t, f.model, "Bash", "deny")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Bash")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Read")
+}
+
+func TestDenyingAToolAlsoRemovesAllowRulesForPartOfIt(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"allow": ["Bash(npm test)", "Read(./notes/**)", "Bash(git status)", "Bash"], "ask": ["Bash(git push *)"], "deny": ["Bash(rm *)"]}}`)
+	openTool(t, f.model, "Bash")
+	setTool(t, f.model, "Bash", "ask")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Bash(npm test)", "Read(./notes/**)", "Bash(git status)")
+	setTool(t, f.model, "Bash", "deny")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Read(./notes/**)")
+	assertRules(t, f.model, settings.ScopeUser, "ask", "Bash(git push *)")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Bash(rm *)", "Bash")
+	if !strings.Contains(f.model.message, "Removed 2 rules for Bash from permissions.allow") {
+		t.Fatalf("the message should say which allow rules went: %q", f.model.message)
+	}
+	press(f.model, "u")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Bash(npm test)", "Read(./notes/**)", "Bash(git status)", "Bash")
+	if f.model.store.PendingCount() != 0 {
+		t.Fatalf("reverting the tool must bring its allow rules back: %d pending", f.model.store.PendingCount())
+	}
+}
+
+func TestADeniedToolSavedWithAllowRulesForPartOfItIsTidiedWhenDeniedAgain(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"deny": ["Bash"], "allow": ["Bash(npm test)", "Read"]}}`)
+	openTool(t, f.model, "Bash")
+	setTool(t, f.model, "Bash", "deny")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Read")
+	if line := selectedLine(f.model); !strings.Contains(line, "●") {
+		t.Fatalf("the row has a change that u can revert, so it is marked unsaved: %q", line)
+	}
+	press(f.model, "u")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Bash(npm test)", "Read")
+	if f.model.store.PendingCount() != 0 {
+		t.Fatalf("%d pending after the revert", f.model.store.PendingCount())
+	}
+}
+
+func TestDenyingAToolOffersToRemoveItFromAllowInTheOtherSettingsFiles(t *testing.T) {
+	built := newFixture(t, `{"permissions": {"allow": ["Read"]}}`)
+	localPath := filepath.Join(built.project, ".claude", "settings.local.json")
+	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localPath, []byte(`{"permissions": {"allow": ["WebFetch", "WebFetch(domain:example.com)", "Read"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := built.start(t)
+	openTool(t, f.model, "WebFetch")
+	setTool(t, f.model, "WebFetch", "ask")
+	if f.model.editor != nil {
+		t.Fatal("only deny offers to tidy the other files")
+	}
+	setTool(t, f.model, "WebFetch", "deny")
+	question := screen(f.model)
+	for _, expected := range []string{"Also remove WebFetch from permissions.allow in Local?", ".claude/settings.local.json", "Press y to apply"} {
+		if !strings.Contains(question, expected) {
+			t.Fatalf("the question lacks %q:\n%s", expected, question)
+		}
+	}
+	press(f.model, "n")
+	assertRules(t, f.model, settings.ScopeLocal, "allow", "WebFetch", "WebFetch(domain:example.com)", "Read")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "WebFetch")
+	if !strings.Contains(f.model.message, "Kept WebFetch in permissions.allow in Local") || !strings.Contains(f.model.message, "deny in User settings") {
+		t.Fatalf("declining keeps the deny and says so: %q", f.model.message)
+	}
+	setTool(t, f.model, "WebFetch", "deny")
+	press(f.model, "y")
+	assertRules(t, f.model, settings.ScopeLocal, "allow", "Read")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "Read")
+	if !strings.Contains(f.model.message, "Removed WebFetch from permissions.allow in Local") {
+		t.Fatalf("message %q", f.model.message)
+	}
+	press(f.model, "ctrl+s")
+	if saved := fileBytes(t, localPath); strings.Contains(saved, "WebFetch") || !strings.Contains(saved, `"Read"`) {
+		t.Fatalf("saved local file: %s", saved)
+	}
+	if saved := fileBytes(t, f.userPath); !strings.Contains(saved, `"WebFetch"`) {
+		t.Fatalf("saved user file: %s", saved)
+	}
+}
+
+func TestAddingADenyRuleTidiesAllowTheSameWay(t *testing.T) {
+	f := startFixture(t, `{"permissions": {"allow": ["mcp__github__create_issue(*)", "Agent(Explore)"]}}`)
+	selectSection(t, f.model, "Tools")
+	press(f.model, "a")
+	typeText(f.model, "Agent=deny")
+	press(f.model, "enter")
+	assertRules(t, f.model, settings.ScopeUser, "allow", "mcp__github__create_issue(*)")
+	assertRules(t, f.model, settings.ScopeUser, "deny", "Agent")
+	if !strings.Contains(f.model.message, "Removed 1 rule for Agent from permissions.allow") {
+		t.Fatalf("message %q", f.model.message)
 	}
 }

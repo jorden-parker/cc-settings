@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -573,10 +574,11 @@ type helpEditor struct {
 }
 
 type confirmEditor struct {
-	heading string
-	detail  string
-	files   []string
-	apply   func(m *Model)
+	heading  string
+	detail   string
+	files    []string
+	apply    func(m *Model)
+	declined string
 }
 
 func (c *confirmEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
@@ -588,7 +590,7 @@ func (c *confirmEditor) update(m *Model, msg tea.Msg) (editor, tea.Cmd) {
 		c.apply(m)
 		return nil, nil
 	}
-	m.say("Cancelled. Nothing was changed.")
+	m.say("%s", cmp.Or(c.declined, "Cancelled. Nothing was changed."))
 	return nil, nil
 }
 
@@ -642,7 +644,7 @@ func (h *helpEditor) view(width, height int) string {
 		lines = append(lines, styleAccent.Render(fmt.Sprintf("%-14s", entry[0]))+" "+entry[1])
 	}
 	lines = append(lines, "", styleDim.Render(wrap("Values shown dimmed with a scope name come from another settings file. Precedence, highest first: managed, local, project, user. A file opened with --file shows only its own values, has its own status line, and hides Claude Code's own tabs.", width)))
-	lines = append(lines, styleDim.Render(wrap("In Tools, a tool's value is its rule for the whole tool: allow, ask or deny, kept as the tool's name in permissions.allow, permissions.ask or permissions.deny. Deny removes the tool from Claude's context.", width)))
+	lines = append(lines, styleDim.Render(wrap("In Tools, a tool's value is its rule for the whole tool: allow, ask or deny, kept as the tool's name in permissions.allow, permissions.ask or permissions.deny. Deny removes the tool from Claude's context and its allow rules from the file.", width)))
 	lines = append(lines, styleDim.Render(wrap(h.catalogNote, width)))
 	return strings.Join(lines, "\n")
 }
